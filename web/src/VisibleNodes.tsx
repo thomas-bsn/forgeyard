@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage, type VisibleNode } from './api'
 import { formatBytes, since } from './ui'
+import { t } from './i18n'
 
 export default function VisibleNodes() {
   const [nodes, setNodes] = useState<VisibleNode[] | null>(null)
@@ -17,17 +18,17 @@ export default function VisibleNodes() {
   }, [])
 
   return <section className="section">
-    <div className="toolbar"><h1 className="toolbar-title">Nodes <span className="muted">Machines de l’instance</span></h1></div>
-    <p className="muted">État et capacité des machines. Cette page est en lecture seule.</p>
+    <div className="toolbar"><h1 className="toolbar-title">{t('Nodes')} <span className="muted">{t('Machines de l’instance')}</span></h1></div>
+    <p className="muted">{t('État et capacité des machines. Cette page est en lecture seule.')}</p>
     {error && <p className="error">{error}</p>}
-    {nodes?.length === 0 && <div className="empty-state"><strong>Aucun node</strong></div>}
+    {nodes?.length === 0 && <div className="empty-state"><strong>{t('Aucun node')}</strong></div>}
     {nodes && nodes.length > 0 && <div className="node-grid">{nodes.map((node) => <article className="card node-card" key={node.id}>
-      <div className="node-card-head"><strong>{node.name}</strong><span className={`badge ${node.state === 'online' ? 'green' : ''}`}>{node.state === 'online' ? 'En ligne' : node.state === 'pending' ? 'En attente' : 'Hors ligne'}</span></div>
-      <p>{[node.os, node.arch, node.dockerVersion && `Docker ${node.dockerVersion}`].filter(Boolean).join(' · ') || 'Informations système indisponibles'}</p>
-      <dl className="node-facts"><div><dt>Processeurs</dt><dd>{node.cpus || '—'}</dd></div><div><dt>Mémoire</dt><dd>{formatBytes(node.memoryBytes)}</dd></div><div><dt>Disque</dt><dd>{formatBytes(node.diskBytes)}</dd></div>
-        {node.metrics && <><div><dt>CPU utilisé</dt><dd>{node.metrics.cpuPercent.toFixed(1)}%</dd></div><div><dt>Mémoire utilisée</dt><dd>{formatBytes(node.metrics.memoryUsedBytes)}</dd></div><div><dt>Apps actives</dt><dd>{node.metrics.containersRunning}</dd></div></>}
+      <div className="node-card-head"><strong>{node.name}</strong><span className={`badge ${node.state === 'online' ? 'green' : ''}`}>{node.state === 'online' ? t('En ligne') : node.state === 'pending' ? t('En attente') : t('Hors ligne')}</span></div>
+      <p>{[node.os, node.arch, node.dockerVersion && `Docker ${node.dockerVersion}`].filter(Boolean).join(' · ') || t('Informations système indisponibles')}</p>
+      <dl className="node-facts"><div><dt>{t('Processeurs')}</dt><dd>{node.cpus || '—'}</dd></div><div><dt>{t('Mémoire')}</dt><dd>{formatBytes(node.memoryBytes)}</dd></div><div><dt>{t('Disque')}</dt><dd>{formatBytes(node.diskBytes)}</dd></div>
+        {node.metrics && <><div><dt>{t('CPU utilisé')}</dt><dd>{node.metrics.cpuPercent.toFixed(1)}%</dd></div><div><dt>{t('Mémoire utilisée')}</dt><dd>{formatBytes(node.metrics.memoryUsedBytes)}</dd></div><div><dt>{t('Apps actives')}</dt><dd>{node.metrics.containersRunning}</dd></div></>}
       </dl>
-      <small className="muted">{node.lastSeenAt ? `Vu ${since(node.lastSeenAt)}` : 'Aucun signal reçu'}</small>
+      <small className="muted">{node.lastSeenAt ? t('Vu {since}', { since: since(node.lastSeenAt) }) : t('Aucun signal reçu')}</small>
     </article>)}</div>}
   </section>
 }

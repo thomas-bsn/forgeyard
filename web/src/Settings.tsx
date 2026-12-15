@@ -3,6 +3,7 @@ import { api, errorMessage, type BackupSettings, type DiscordSettings, type Noti
 import { CopyField, DiscordAppSteps, Switch, WebhookForm, WebhookSteps } from './ui'
 import DomainPanel from './Domain'
 import { IconPicker } from './Cropper'
+import { t } from './i18n'
 
 function DiscordSettingsPanel() {
   const [settings, setSettings] = useState<DiscordSettings | null>(null)
@@ -45,17 +46,17 @@ function DiscordSettingsPanel() {
   return (
     <form className="panel" onSubmit={save}>
       <div className="header">
-        <h2 className="header-title">Application Discord</h2>
+        <h2 className="header-title">{t('Application Discord')}</h2>
         <span className={`banner ${enabled ? 'banner-up' : ''}`}>
           <span className={`dot ${enabled ? 'dot-up' : ''}`} />
-          {enabled ? 'Activée' : 'Désactivée'}
+          {enabled ? t('Activée') : t('Désactivée')}
         </span>
       </div>
       <DiscordAppSteps redirectUrl={settings.redirectUrl} />
       <label className="field">
         <span>Client ID</span>
         <input value={clientId} onChange={(e) => setClientId(e.target.value)} inputMode="numeric" placeholder="123456789012345678" />
-        <small>Laissez vide pour désactiver la connexion Discord.</small>
+        <small>{t('Laissez vide pour désactiver la connexion Discord.')}</small>
       </label>
       <label className="field">
         <span>Client Secret</span>
@@ -63,17 +64,17 @@ function DiscordSettingsPanel() {
           type="password"
           value={clientSecret}
           onChange={(e) => setClientSecret(e.target.value)}
-          placeholder={settings.hasSecret ? '•••••••• (inchangé)' : ''}
+          placeholder={settings.hasSecret ? t('•••••••• (inchangé)') : ''}
           autoComplete="off"
         />
-        <small>Chiffré avant d'être enregistré, jamais réaffiché. Laissez vide pour garder l'actuel.</small>
+        <small>{t("Chiffré avant d'être enregistré, jamais réaffiché. Laissez vide pour garder l'actuel.")}</small>
       </label>
       {error && <p className="error">{error}</p>}
       <div className="panel-footer">
-        {saved && <span className="muted">Enregistré.</span>}
+        {saved && <span className="muted">{t('Enregistré.')}</span>}
         <span className="spacer" />
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? 'Enregistrement…' : 'Enregistrer'}
+          {busy ? t('Enregistrement…') : t('Enregistrer')}
         </button>
       </div>
     </form>
@@ -118,45 +119,44 @@ function DiscordBotPanel() {
     >
       <div className="header">
         <h2 className="header-title">
-          Bot <span className="muted">(facultatif)</span>
+          {t('Bot')} <span className="muted">{t('(facultatif)')}</span>
         </h2>
         <span className={`banner ${bot.set ? 'banner-up' : ''}`}>
           <span className={`dot ${bot.set ? 'dot-up' : ''}`} />
-          {bot.set ? `Actif${bot.name ? ` : ${bot.name}` : ''}` : 'Pas de bot'}
+          {bot.set ? (bot.name ? t('Actif : {name}', { name: bot.name }) : t('Actif')) : t('Pas de bot')}
         </span>
       </div>
       <p className="muted">
-        Sans bot, la photo, la bannière et le nom Discord d’un membre ne changent que quand il se reconnecte avec Discord. Avec, Forgeyard les relit
-        chaque jour, et tout de suite quand une photo a changé.
+        {t('Sans bot, la photo, la bannière et le nom Discord d’un membre ne changent que quand il se reconnecte avec Discord. Avec, Forgeyard les relit chaque jour, et tout de suite quand une photo a changé.')}
       </p>
       <ol className="steps-help">
         <li>
-          Sur{' '}
+          {t('Sur')}{' '}
           <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">
             discord.com/developers/applications
           </a>
-          , ouvrez la même application, onglet <b>Bot</b>.
+          {t(', ouvrez la même application, onglet')} <b>Bot</b>.
         </li>
         <li>
-          Cliquez sur <b>Reset Token</b> et collez le token ici. Le bot n’a besoin d’aucune permission ni d’être invité sur un serveur.
+          {t('Cliquez sur')} <b>Reset Token</b> {t('et collez le token ici. Le bot n’a besoin d’aucune permission ni d’être invité sur un serveur.')}
         </li>
       </ol>
       <label className="field">
-        <span>Token du bot</span>
-        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={bot.set ? '•••••••• (enregistré)' : ''} autoComplete="off" />
-        <small>Vérifié auprès de Discord, puis chiffré ; jamais réaffiché.</small>
+        <span>{t('Token du bot')}</span>
+        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={bot.set ? t('•••••••• (enregistré)') : ''} autoComplete="off" />
+        <small>{t('Vérifié auprès de Discord, puis chiffré ; jamais réaffiché.')}</small>
       </label>
       {error && <p className="error">{error}</p>}
       <div className="panel-footer">
-        {saved && <span className="muted">{bot.set ? 'Enregistré : les profils sont relus.' : 'Bot retiré.'}</span>}
+        {saved && <span className="muted">{bot.set ? t('Enregistré : les profils sont relus.') : t('Bot retiré.')}</span>}
         <span className="spacer" />
         {bot.set && (
           <button type="button" className="btn" disabled={busy} onClick={() => act(() => api.deleteDiscordBot())}>
-            Retirer
+            {t('Retirer')}
           </button>
         )}
         <button type="submit" className="btn btn-primary" disabled={busy || !token.trim()}>
-          {busy ? 'Vérification…' : 'Enregistrer'}
+          {busy ? t('Vérification…') : t('Enregistrer')}
         </button>
       </div>
     </form>
@@ -165,31 +165,31 @@ function DiscordBotPanel() {
 
 type Section = 'general' | 'domain' | 'login' | 'discord' | 'notifications' | 'backups'
 
-const sections: { id: Section; label: string; superadmin: boolean }[] = [
-  { id: 'general', label: 'Général', superadmin: true },
-  { id: 'domain', label: 'Domaine des apps', superadmin: true },
-  { id: 'login', label: 'Connexion', superadmin: true },
+const sections = (): { id: Section; label: string; superadmin: boolean }[] => [
+  { id: 'general', label: t('Général'), superadmin: true },
+  { id: 'domain', label: t('Domaine des apps'), superadmin: true },
+  { id: 'login', label: t('Connexion'), superadmin: true },
   { id: 'discord', label: 'Discord', superadmin: false },
-  { id: 'notifications', label: 'Notifications', superadmin: false },
-  { id: 'backups', label: 'Sauvegardes', superadmin: false },
+  { id: 'notifications', label: t('Notifications'), superadmin: false },
+  { id: 'backups', label: t('Sauvegardes'), superadmin: false },
 ]
 
-const intros: Record<Section, string> = {
-  general: 'Le nom de votre PaaS et l’adresse à laquelle on ouvre Forgeyard.',
-  domain: 'Chaque app reçoit une adresse sous ce domaine, et Forgeyard peut créer son DNS.',
-  login: 'Comment les comptes se connectent.',
-  discord: 'L’application Discord qui permet de se connecter avec Discord.',
-  notifications: 'Les alertes envoyées aux admins dans un salon Discord.',
-  backups: 'Où vont les sauvegardes des volumes des projets docker-compose : un stockage compatible S3, hors des nodes, chiffré par restic.',
-}
+const intros = (): Record<Section, string> => ({
+  general: t('Le nom de votre PaaS et l’adresse à laquelle on ouvre Forgeyard.'),
+  domain: t('Chaque app reçoit une adresse sous ce domaine, et Forgeyard peut créer son DNS.'),
+  login: t('Comment les comptes se connectent.'),
+  discord: t('L’application Discord qui permet de se connecter avec Discord.'),
+  notifications: t('Les alertes envoyées aux admins dans un salon Discord.'),
+  backups: t('Où vont les sauvegardes des volumes des projets docker-compose : un stockage compatible S3, hors des nodes, chiffré par restic.'),
+})
 
 export default function Settings({ superadmin, section, onRenamed }: { superadmin: boolean; section?: string; onRenamed: () => void }) {
-  const available = sections.filter((x) => superadmin || !x.superadmin)
+  const available = sections().filter((x) => superadmin || !x.superadmin)
   const current = available.find((x) => x.id === section) ?? available[0]
 
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label="Réglages">
+      <nav className="settings-nav" aria-label={t('Réglages')}>
         {available.map((x) => (
           <a key={x.id} href={`#/settings/${x.id}`} aria-current={x.id === current.id ? 'page' : undefined}>
             {x.label}
@@ -199,7 +199,7 @@ export default function Settings({ superadmin, section, onRenamed }: { superadmi
       <div className="settings-main">
         <div>
           <h1>{current.label}</h1>
-          <p className="muted">{intros[current.id]}</p>
+          <p className="muted">{intros()[current.id]}</p>
         </div>
         {current.id === 'general' && <GeneralPanel onRenamed={onRenamed} />}
         {current.id === 'domain' && <DomainPanel />}
@@ -217,12 +217,12 @@ export default function Settings({ superadmin, section, onRenamed }: { superadmi
   )
 }
 
-const notifyKinds: { key: keyof NotifySettings['events']; title: string; text: string }[] = [
-  { key: 'requests', title: 'Demandes de compte et de bind mounts', text: 'Inscriptions Discord et suivi des demandes de bind mounts, dont l’approbation est réservée au superadmin.' },
-  { key: 'support', title: 'Support', text: 'Une demande d’aide, ou un nouveau message d’un membre sur la sienne.' },
-  { key: 'crashes', title: 'Apps suspendues', text: 'Une app plante 3 fois en 5 minutes : Forgeyard l’arrête.' },
-  { key: 'nodes', title: 'Nodes hors ligne', text: 'Un node ne répond plus depuis une minute, puis quand il revient.' },
-  { key: 'backups', title: 'Sauvegardes en échec', text: 'La sauvegarde planifiée d’un volume n’a pas abouti.' },
+const notifyKinds = (): { key: keyof NotifySettings['events']; title: string; text: string }[] => [
+  { key: 'requests', title: t('Demandes de compte et de bind mounts'), text: t('Inscriptions Discord et suivi des demandes de bind mounts, dont l’approbation est réservée au superadmin.') },
+  { key: 'support', title: t('Support'), text: t('Une demande d’aide, ou un nouveau message d’un membre sur la sienne.') },
+  { key: 'crashes', title: t('Apps suspendues'), text: t('Une app plante 3 fois en 5 minutes : Forgeyard l’arrête.') },
+  { key: 'nodes', title: t('Nodes hors ligne'), text: t('Un node ne répond plus depuis une minute, puis quand il revient.') },
+  { key: 'backups', title: t('Sauvegardes en échec'), text: t('La sauvegarde planifiée d’un volume n’a pas abouti.') },
 ]
 
 /** Admins: the Discord channel that receives the instance's alerts. */
@@ -248,7 +248,7 @@ function NotifyPanel() {
   return (
     <>
       <section className="panel">
-        <h2>Salon des admins</h2>
+        <h2>{t('Salon des admins')}</h2>
         <WebhookSteps />
         <WebhookForm
           isSet={settings.webhookSet}
@@ -258,9 +258,9 @@ function NotifyPanel() {
         />
       </section>
       <section className="panel">
-        <h2>Salon support <span className="muted">(facultatif)</span></h2>
+        <h2>{t('Salon support')} <span className="muted">{t('(facultatif)')}</span></h2>
         <p className="muted">
-          Les demandes d’aide et de compte arrivent ici, à part des alertes. Sans ce salon, elles vont dans celui des admins.
+          {t('Les demandes d’aide et de compte arrivent ici, à part des alertes. Sans ce salon, elles vont dans celui des admins.')}
         </p>
         <WebhookForm
           isSet={settings.supportWebhookSet}
@@ -270,8 +270,8 @@ function NotifyPanel() {
         />
       </section>
       <section className="panel">
-        <h2>Ce qui est envoyé</h2>
-        {notifyKinds.map((k) => (
+        <h2>{t('Ce qui est envoyé')}</h2>
+        {notifyKinds().map((k) => (
           <div key={k.key} className="setting-row">
             <div className="header-title">
               <strong>{k.title}</strong>
@@ -280,7 +280,7 @@ function NotifyPanel() {
             <Switch checked={settings.events[k.key]} onChange={(v) => setEvent(k.key, v)} label={k.title} />
           </div>
         ))}
-        <p className="muted">Chaque membre peut aussi recevoir les alertes de ses propres apps : Mon profil › Notifications.</p>
+        <p className="muted">{t('Chaque membre peut aussi recevoir les alertes de ses propres apps : Mon profil › Notifications.')}</p>
         {error && <p className="error">{error}</p>}
       </section>
     </>
@@ -349,55 +349,53 @@ function BackupsPanel() {
   return (
     <>
       <form className="panel" onSubmit={save}>
-        <h2>Stockage</h2>
+        <h2>{t('Stockage')}</h2>
         <p className="muted">
-          Un bucket chez un fournisseur compatible S3 (Scaleway, OVHcloud, Backblaze B2, AWS, Cloudflare R2, un MinIO ailleurs…). Les
-          sauvegardes ne restent jamais sur les nodes : un disque qui lâche ne les emporte pas.
+          {t('Un bucket chez un fournisseur compatible S3 (Scaleway, OVHcloud, Backblaze B2, AWS, Cloudflare R2, un MinIO ailleurs…). Les sauvegardes ne restent jamais sur les nodes : un disque qui lâche ne les emporte pas.')}
         </p>
         <div className="form-row">
-          {field('endpoint', 'Adresse', { placeholder: 'https://s3.fr-par.scw.cloud', required: true })}
-          {field('region', 'Région', { placeholder: 'fr-par (si demandée)' })}
+          {field('endpoint', t('Adresse'), { placeholder: 'https://s3.fr-par.scw.cloud', required: true })}
+          {field('region', t('Région'), { placeholder: t('fr-par (si demandée)') })}
         </div>
         <div className="form-row">
-          {field('bucket', 'Bucket', { placeholder: 'mes-sauvegardes', required: true })}
-          {field('prefix', 'Dossier', { placeholder: 'forgeyard' })}
+          {field('bucket', t('Bucket'), { placeholder: t('mes-sauvegardes'), required: true })}
+          {field('prefix', t('Dossier'), { placeholder: 'forgeyard' })}
         </div>
         <div className="form-row">
-          {field('accessKey', 'Clé d’accès', { required: true })}
-          {field('secretKey', 'Clé secrète', { type: 'password', required: !settings.secretSet, placeholder: settings.secretSet ? 'enregistrée : laisser vide pour la garder' : '' })}
+          {field('accessKey', t('Clé d’accès'), { required: true })}
+          {field('secretKey', t('Clé secrète'), { type: 'password', required: !settings.secretSet, placeholder: settings.secretSet ? t('enregistrée : laisser vide pour la garder') : '' })}
         </div>
         <label className="field">
-          <span>Mot de passe du dépôt</span>
+          <span>{t('Mot de passe du dépôt')}</span>
           <span className="password-row">
             <input
               type={showPassword ? 'text' : 'password'}
               className="mono"
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
-              placeholder="créé à l’enregistrement"
+              placeholder={t('créé à l’enregistrement')}
               autoComplete="off"
             />
             <button type="button" className="btn btn-small" onClick={() => setShowPassword(!showPassword)}>
-              {showPassword ? 'Masquer' : 'Afficher'}
+              {showPassword ? t('Masquer') : t('Afficher')}
             </button>
           </span>
           <small>
-            restic chiffre les sauvegardes avec ce mot de passe. Gardez-en une copie hors de Forgeyard : sans lui, elles sont illisibles. Le
-            changer ne rend pas lisibles celles déjà faites avec l’ancien.
+            {t('restic chiffre les sauvegardes avec ce mot de passe. Gardez-en une copie hors de Forgeyard : sans lui, elles sont illisibles. Le changer ne rend pas lisibles celles déjà faites avec l’ancien.')}
           </small>
         </label>
         {error && <p className="error">{error}</p>}
         <div className="panel-footer">
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            Enregistrer
+            {t('Enregistrer')}
           </button>
           <button type="button" className="btn" disabled={busy || !settings.configured} onClick={runTest}>
-            Tester
+            {t('Tester')}
           </button>
         </div>
         {test &&
           (test.ok ? (
-            <p className="state-up">Le dépôt répond : les sauvegardes peuvent y aller.</p>
+            <p className="state-up">{t('Le dépôt répond : les sauvegardes peuvent y aller.')}</p>
           ) : (
             <div className="banner banner-down">
               <span className="dot dot-down" />
@@ -409,11 +407,10 @@ function BackupsPanel() {
           ))}
       </form>
       <section className="panel">
-        <h2>Ce qui est sauvegardé</h2>
+        <h2>{t('Ce qui est sauvegardé')}</h2>
         <p className="muted">
-          Les volumes nommés des projets, volume par volume, depuis la page du projet (onglet Volumes et sauvegardes) : tous les jours ou toutes
-          les heures, en gardant les N dernières. Un volume utilisé par un service marqué <span className="mono">x-forgeyard: {'{ backup: { type: postgres } }'}</span>{' '}
-          est sauvegardé avec pg_dump, une copie cohérente de la base. Une restauration va toujours dans un volume neuf.
+          {t('Les volumes nommés des projets, volume par volume, depuis la page du projet (onglet Volumes et sauvegardes) : tous les jours ou toutes les heures, en gardant les N dernières. Un volume utilisé par un service marqué')} <span className="mono">x-forgeyard: {'{ backup: { type: postgres } }'}</span>{' '}
+          {t('est sauvegardé avec pg_dump, une copie cohérente de la base. Une restauration va toujours dans un volume neuf.')}
         </p>
       </section>
     </>
@@ -456,9 +453,9 @@ function GeneralPanel({ onRenamed }: { onRenamed: () => void }) {
       setPublicUrl(s.publicUrl)
       if (s.publicUrl !== savedUrl) {
         setRedirect(s.publicUrl + '/api/auth/discord/callback')
-        setNotice('Enregistré. L’adresse a changé : mettez à jour la redirection de votre application Discord (ci-dessous) et ouvrez désormais Forgeyard depuis la nouvelle adresse.')
+        setNotice(t('Enregistré. L’adresse a changé : mettez à jour la redirection de votre application Discord (ci-dessous) et ouvrez désormais Forgeyard depuis la nouvelle adresse.'))
       } else {
-        setNotice('Enregistré.')
+        setNotice(t('Enregistré.'))
       }
       setSavedUrl(s.publicUrl)
       onRenamed()
@@ -473,7 +470,7 @@ function GeneralPanel({ onRenamed }: { onRenamed: () => void }) {
   return (
     <form className="panel" onSubmit={save}>
       <div className="field">
-        <span>Icône</span>
+        <span>{t('Icône')}</span>
         <IconPicker
           current={icon}
           busy={busy}
@@ -493,26 +490,26 @@ function GeneralPanel({ onRenamed }: { onRenamed: () => void }) {
         />
       </div>
       <label className="field">
-        <span>Nom du PaaS</span>
+        <span>{t('Nom du PaaS')}</span>
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} required />
       </label>
       <label className="field">
-        <span>Adresse de Forgeyard</span>
-        <input type="url" value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder="https://forgeyard.mondomaine.com" required />
-        <small>Utilisée pour la connexion Discord, les commandes des nodes et le lien de secours.</small>
+        <span>{t('Adresse de Forgeyard')}</span>
+        <input type="url" value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder={t('https://forgeyard.mondomaine.com')} required />
+        <small>{t('Utilisée pour la connexion Discord, les commandes des nodes et le lien de secours.')}</small>
       </label>
-      <div className="field"><span>Affichage des apps</span><p className="muted">Projets Compose détaillés, puis apps seules en tableau.</p></div>
+      <div className="field"><span>{t('Affichage des apps')}</span><p className="muted">{t('Projets Compose détaillés, puis apps seules en tableau.')}</p></div>
       <div className="field">
-        <span>Redirection Discord</span>
+        <span>{t('Redirection Discord')}</span>
         <CopyField value={redirect} />
-        <small>À déclarer à l’identique dans votre application Discord.</small>
+        <small>{t('À déclarer à l’identique dans votre application Discord.')}</small>
       </div>
       {error && <p className="error">{error}</p>}
       {notice && <p className="muted">{notice}</p>}
       <div className="panel-footer">
         <span className="spacer" />
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? 'Enregistrement…' : 'Enregistrer'}
+          {busy ? t('Enregistrement…') : t('Enregistrer')}
         </button>
       </div>
     </form>
@@ -549,14 +546,14 @@ function LoginSettingsPanel() {
     <div className="panel">
       <div className="setting-row">
         <div className="header-title">
-          <h2>Identifiant et mot de passe</h2>
+          <h2>{t('Identifiant et mot de passe')}</h2>
           <p className="muted">
             {enabled
-              ? 'Activé : on peut se connecter avec un identifiant et un mot de passe, en plus de Discord.'
-              : 'Désactivé : tout le monde se connecte avec Discord.'}
+              ? t('Activé : on peut se connecter avec un identifiant et un mot de passe, en plus de Discord.')
+              : t('Désactivé : tout le monde se connecte avec Discord.')}
           </p>
         </div>
-        <Switch checked={enabled} onChange={toggle} disabled={busy} label="Connexion par identifiant et mot de passe" />
+        <Switch checked={enabled} onChange={toggle} disabled={busy} label={t('Connexion par identifiant et mot de passe')} />
       </div>
       {error && <p className="error">{error}</p>}
     </div>
