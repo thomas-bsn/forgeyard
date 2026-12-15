@@ -86,7 +86,7 @@ func (s *Server) handleInstance(w http.ResponseWriter, r *http.Request) {
 	var providers []dns.Kind
 	var webPorts, localIP string
 	if s.setupRequired() {
-		providers = dns.Kinds
+		providers = trKinds(requestLang(r), dns.Kinds)
 		webPorts, localIP = s.localProbe()
 	}
 	appsDomain := ""

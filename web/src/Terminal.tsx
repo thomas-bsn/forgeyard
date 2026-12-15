@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { t } from './i18n'
+import { lang, t } from './i18n'
 
 /**
  * A shell in a container, through the server's WebSocket: keystrokes go as binary messages, the terminal's
@@ -29,7 +29,7 @@ export default function Terminal({ path }: { path: string }) {
     fit.fit()
 
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const ws = new WebSocket(`${proto}://${window.location.host}${path}?cols=${term.cols}&rows=${term.rows}`)
+    const ws = new WebSocket(`${proto}://${window.location.host}${path}?cols=${term.cols}&rows=${term.rows}&lang=${lang()}`)
     ws.binaryType = 'arraybuffer'
     setStatus('connecting')
     setEnded('')

@@ -74,11 +74,11 @@ func (s *Server) serveTerminal(w http.ResponseWriter, r *http.Request, nodeID, a
 
 	sess, err := s.nodes.Exec(nodeID, appID, containerID, "", uint32(cols), uint32(rows))
 	if errors.Is(err, nodes.ErrOffline) {
-		s.terminalExit(r.Context(), conn, 0, "le node de ce conteneur est hors ligne")
+		s.terminalExit(r.Context(), conn, requestLang(r), 0, "le node de ce conteneur est hors ligne")
 		return
 	}
 	if err != nil {
-		s.terminalExit(r.Context(), conn, 0, err.Error())
+		s.terminalExit(r.Context(), conn, requestLang(r), 0, err.Error())
 		return
 	}
 	defer sess.Close()
@@ -112,7 +112,7 @@ func (s *Server) serveTerminal(w http.ResponseWriter, r *http.Request, nodeID, a
 			return
 		case out, ok := <-sess.Output:
 			if !ok {
-				s.terminalExit(ctx, conn, 0, "terminal fermé")
+				s.terminalExit(ctx, conn, requestLang(r), 0, "terminal fermé")
 				return
 			}
 			if len(out.GetData()) > 0 {
@@ -124,15 +124,15 @@ func (s *Server) serveTerminal(w http.ResponseWriter, r *http.Request, nodeID, a
 				}
 			}
 			if out.GetClosed() {
-				s.terminalExit(ctx, conn, out.GetExitCode(), out.GetError())
+				s.terminalExit(ctx, conn, requestLang(r), out.GetExitCode(), out.GetError())
 				return
 			}
 		}
 	}
 }
 
-func (s *Server) terminalExit(ctx context.Context, conn *websocket.Conn, code int32, msg string) {
-	raw, _ := json.Marshal(terminalControl{Type: "exit", Code: code, Error: msg})
+func (s *Server) terminalExit(ctx context.Context, conn *websocket.Conn, lang string, code int32, msg string) {
+	raw, _ := json.Marshal(terminalControl{Type: "exit", Code: code, Error: tr(lang, msg)})
 	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	conn.Write(wctx, websocket.MessageText, raw)
