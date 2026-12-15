@@ -2,51 +2,51 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, errorMessage, type Session, type SSHKey, type User } from './api'
 import { Avatar, CopyField, since, Switch, WebhookForm, WebhookSteps } from './ui'
 import { ImageCropper } from './Cropper'
+import { formatDate, formatDateTime, t } from './i18n'
 
 type Section = 'profile' | 'security' | 'notifications' | 'ssh' | 'tokens'
 
-const sections: { id: Section; label: string; soon?: boolean }[] = [
-  { id: 'profile', label: 'Profil' },
-  { id: 'security', label: 'Sécurité' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'ssh', label: 'Clés SSH' },
-  { id: 'tokens', label: 'Jetons d’API', soon: true },
+const sections = (): { id: Section; label: string; soon?: boolean }[] => [
+  { id: 'profile', label: t('Profil') },
+  { id: 'security', label: t('Sécurité') },
+  { id: 'notifications', label: t('Notifications') },
+  { id: 'ssh', label: t('Clés SSH') },
+  { id: 'tokens', label: t('Jetons d’API'), soon: true },
 ]
 
-const intros: Record<Section, string> = {
-  profile: 'Ce que les autres voient de vous dans Forgeyard.',
-  security: 'Votre mot de passe et les appareils connectés à votre compte.',
-  notifications: 'Être prévenu quand une de vos apps a un problème.',
-  ssh: 'Se connecter en SSH à vos apps et à vos sandboxes : ssh monapp@… -p 2222.',
-  tokens: 'Piloter Forgeyard depuis un script, une CI ou un outil en ligne de commande.',
-}
+const intros = (): Record<Section, string> => ({
+  profile: t('Ce que les autres voient de vous dans Forgeyard.'),
+  security: t('Votre mot de passe et les appareils connectés à votre compte.'),
+  notifications: t('Être prévenu quand une de vos apps a un problème.'),
+  ssh: t('Se connecter en SSH à vos apps et à vos sandboxes : ssh monapp@… -p 2222.'),
+  tokens: t('Piloter Forgeyard depuis un script, une CI ou un outil en ligne de commande.'),
+})
 
 /** The signed-in user's own settings. */
 export default function Profile({ user, section, onChange }: { user: User; section?: string; onChange: () => void }) {
-  const current = sections.find((x) => x.id === section) ?? sections[0]
+  const current = sections().find((x) => x.id === section) ?? sections()[0]
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label="Mon compte">
-        {sections.map((x) => (
+      <nav className="settings-nav" aria-label={t('Mon compte')}>
+        {sections().map((x) => (
           <a key={x.id} href={`#/profile/${x.id}`} aria-current={x.id === current.id ? 'page' : undefined}>
             {x.label}
-            {x.soon && <span className="badge">bientôt</span>}
+            {x.soon && <span className="badge">{t('bientôt')}</span>}
           </a>
         ))}
       </nav>
       <div className="settings-main">
         <div>
           <h1>{current.label}</h1>
-          <p className="muted">{intros[current.id]}</p>
+          <p className="muted">{intros()[current.id]}</p>
         </div>
         {current.id === 'profile' && <ProfilePanel user={user} onChange={onChange} />}
         {current.id === 'security' && <SecurityPanel user={user} />}
         {current.id === 'notifications' && (
           <section className="panel">
-            <h2>Alertes de mes apps sur Discord</h2>
+            <h2>{t('Alertes de mes apps sur Discord')}</h2>
             <p className="muted">
-              Vous recevez un message quand une de vos apps plante (au plus un toutes les 10 minutes par app) et quand Forgeyard la
-              suspend après 3 crashs en 5 minutes. L’email viendra plus tard.
+              {t('Vous recevez un message quand une de vos apps plante (au plus un toutes les 10 minutes par app) et quand Forgeyard la suspend après 3 crashs en 5 minutes. L’email viendra plus tard.')}
             </p>
             <WebhookSteps />
             <WebhookForm
@@ -67,9 +67,9 @@ export default function Profile({ user, section, onChange }: { user: User; secti
         {current.id === 'tokens' && (
           <ComingSoon
             items={[
-              'Créer des jetons limités à certaines apps et actions (déployer, redémarrer, lire les logs).',
-              'Redéployer depuis GitHub Actions après chaque push.',
-              'Une date d’expiration et la dernière utilisation de chaque jeton.',
+              t('Créer des jetons limités à certaines apps et actions (déployer, redémarrer, lire les logs).'),
+              t('Redéployer depuis GitHub Actions après chaque push.'),
+              t('Une date d’expiration et la dernière utilisation de chaque jeton.'),
             ]}
           />
         )}
@@ -81,8 +81,8 @@ export default function Profile({ user, section, onChange }: { user: User; secti
 function ComingSoon({ items }: { items: string[] }) {
   return (
     <section className="panel coming-soon">
-      <span className="badge badge-accent">Bientôt</span>
-      <p>Ce qui arrive ici :</p>
+      <span className="badge badge-accent">{t('Bientôt')}</span>
+      <p>{t('Ce qui arrive ici :')}</p>
       <ul>
         {items.map((i) => (
           <li key={i}>{i}</li>
@@ -150,12 +150,12 @@ function ImageSource({
       <div className="image-source-head">
         <strong>{label}</strong>
         {discord && (
-          <div className="segmented segmented-small" role="radiogroup" aria-label={`Source de la ${label.toLowerCase()}`}>
+          <div className="segmented segmented-small" role="radiogroup" aria-label={t('Source de la {label}', { label: label.toLowerCase() })}>
             <button type="button" role="radio" aria-checked={!custom} className={!custom ? 'on' : ''} disabled={busy} onClick={() => custom && onReset()}>
               Discord
             </button>
             <button type="button" role="radio" aria-checked={custom} className={custom ? 'on' : ''} disabled={busy} onClick={() => file.current?.click()}>
-              Mon image
+              {t('Mon image')}
             </button>
           </div>
         )}
@@ -163,29 +163,29 @@ function ImageSource({
       <p className="muted">
         {custom ? (
           <>
-            Votre image.{' '}
+            {t('Votre image.')}{' '}
             <button type="button" className="link-btn" disabled={busy} onClick={() => file.current?.click()}>
-              En choisir une autre
+              {t('En choisir une autre')}
             </button>
             {!discord && (
               <>
                 {' · '}
                 <button type="button" className="link-btn" disabled={busy} onClick={onReset}>
-                  Retirer
+                  {t('Retirer')}
                 </button>
               </>
             )}
           </>
         ) : discord ? (
           <>
-            {missing || (stale ? 'Elle a changé sur Discord depuis votre dernière connexion.' : fromDiscord)}{' '}
+            {missing || (stale ? t('Elle a changé sur Discord depuis votre dernière connexion.') : fromDiscord)}{' '}
             <button type="button" className="link-btn" disabled={busy} onClick={() => onRefresh(false)}>
-              {missing || stale ? 'Récupérer maintenant' : 'Mettre à jour'}
+              {missing || stale ? t('Récupérer maintenant') : t('Mettre à jour')}
             </button>
           </>
         ) : (
           <button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>
-            Choisir une image
+            {t('Choisir une image')}
           </button>
         )}
       </p>
@@ -250,12 +250,12 @@ function ProfilePanel({ user, onChange }: { user: User; onChange: () => void }) 
         window.location.href = '/api/auth/discord?return=profile'
         await new Promise(() => {}) // the page is leaving
       }
-    }, 'Profil Discord mis à jour.')
+    }, t('Profil Discord mis à jour.'))
   }
 
   function save(e: FormEvent) {
     e.preventDefault()
-    run(() => api.saveProfile({ displayName: name, nameFromDiscord: followDiscord, bio, email, showApps, showEmail }), 'Profil enregistré.')
+    run(() => api.saveProfile({ displayName: name, nameFromDiscord: followDiscord, bio, email, showApps, showEmail }), t('Profil enregistré.'))
   }
 
   const shownName = followDiscord && user.discordName ? user.discordName : name
@@ -268,10 +268,10 @@ function ProfilePanel({ user, onChange }: { user: User; onChange: () => void }) 
           <Avatar url={user.avatarUrl} name={shownName} size={76} />
           <div>
             <strong>{shownName}</strong>
-            <span className="muted">{bio || 'Pas encore de description.'}</span>
+            <span className="muted">{bio || t('Pas encore de description.')}</span>
           </div>
           <a className="btn btn-small" href={`#/u/${user.id}`}>
-            Voir mon profil public
+            {t('Voir mon profil public')}
           </a>
         </div>
       </section>
@@ -285,38 +285,38 @@ function ProfilePanel({ user, onChange }: { user: User; onChange: () => void }) 
       )}
 
       <section className="panel">
-        <h2>Apparence</h2>
+        <h2>{t('Apparence')}</h2>
         <ImageSource
-          label="Photo"
+          label={t('Photo')}
           user={user}
           custom={user.customAvatar}
           url={user.avatarUrl}
-          fromDiscord="Votre photo Discord."
-          missing={user.avatarUrl ? '' : 'Forgeyard n’a pas encore votre photo Discord.'}
+          fromDiscord={t('Votre photo Discord.')}
+          missing={user.avatarUrl ? '' : t('Forgeyard n’a pas encore votre photo Discord.')}
           busy={busy}
           onUpload={(f) => setCropping({ file: f, kind: 'avatar' })}
           onRefresh={refreshDiscord}
-          onReset={() => run(() => api.deleteAvatar(), discord ? 'Photo Discord reprise.' : 'Photo retirée.')}
+          onReset={() => run(() => api.deleteAvatar(), discord ? t('Photo Discord reprise.') : t('Photo retirée.'))}
         />
         <ImageSource
-          label="Bannière"
+          label={t('Bannière')}
           user={user}
           custom={user.customBanner}
           url={user.bannerUrl}
-          fromDiscord={user.bannerUrl ? 'Votre bannière Discord.' : 'Pas de bannière sur Discord : la couleur de votre profil Discord est utilisée.'}
-          missing={user.bannerUrl || user.accentColor ? '' : 'Forgeyard n’a pas encore votre bannière Discord.'}
+          fromDiscord={user.bannerUrl ? t('Votre bannière Discord.') : t('Pas de bannière sur Discord : la couleur de votre profil Discord est utilisée.')}
+          missing={user.bannerUrl || user.accentColor ? '' : t('Forgeyard n’a pas encore votre bannière Discord.')}
           busy={busy}
           onUpload={(f) => setCropping({ file: f, kind: 'banner' })}
           onRefresh={refreshDiscord}
-          onReset={() => run(() => api.deleteBanner(), discord ? 'Bannière Discord reprise.' : 'Bannière retirée.')}
+          onReset={() => run(() => api.deleteBanner(), discord ? t('Bannière Discord reprise.') : t('Bannière retirée.'))}
         />
-        <small className="muted">PNG, JPEG, WebP ou GIF : vous cadrez l’image avant de l’enregistrer.</small>
+        <small className="muted">{t('PNG, JPEG, WebP ou GIF : vous cadrez l’image avant de l’enregistrer.')}</small>
       </section>
 
       {cropping && (
         <ImageCropper
           file={cropping.file}
-          title={cropping.kind === 'avatar' ? 'Cadrer la photo' : 'Cadrer la bannière'}
+          title={cropping.kind === 'avatar' ? t('Cadrer la photo') : t('Cadrer la bannière')}
           outWidth={cropping.kind === 'avatar' ? 256 : 1500}
           outHeight={cropping.kind === 'avatar' ? 256 : 500}
           round={cropping.kind === 'avatar'}
@@ -325,68 +325,68 @@ function ProfilePanel({ user, onChange }: { user: User; onChange: () => void }) 
             if (cropping.kind === 'avatar') await api.uploadAvatar(image)
             else await api.uploadBanner(image)
             setCropping(null)
-            setNotice(cropping.kind === 'avatar' ? 'Photo enregistrée.' : 'Bannière enregistrée.')
+            setNotice(cropping.kind === 'avatar' ? t('Photo enregistrée.') : t('Bannière enregistrée.'))
             onChange()
           }}
         />
       )}
 
       <form className="panel" onSubmit={save}>
-        <h2>Informations</h2>
+        <h2>{t('Informations')}</h2>
         {user.username && (
           <label className="field">
-            <span>Identifiant</span>
+            <span>{t('Identifiant')}</span>
             <input value={user.username} disabled />
-            <small>Il sert à vous connecter et ne change pas.</small>
+            <small>{t('Il sert à vous connecter et ne change pas.')}</small>
           </label>
         )}
         <div className="field">
-          <span>Nom affiché</span>
+          <span>{t('Nom affiché')}</span>
           {discord && (
-            <div className="segmented segmented-small" role="radiogroup" aria-label="Source du nom">
+            <div className="segmented segmented-small" role="radiogroup" aria-label={t('Source du nom')}>
               <button type="button" role="radio" aria-checked={followDiscord} className={followDiscord ? 'on' : ''} onClick={() => setFollowDiscord(true)}>
                 Discord
               </button>
               <button type="button" role="radio" aria-checked={!followDiscord} className={!followDiscord ? 'on' : ''} onClick={() => setFollowDiscord(false)}>
-                Mon nom
+                {t('Mon nom')}
               </button>
             </div>
           )}
-          <input value={shownName} onChange={(e) => setName(e.target.value)} maxLength={64} required disabled={followDiscord} aria-label="Nom affiché" />
-          {followDiscord && <small>Votre nom Discord, mis à jour à chaque connexion.</small>}
+          <input value={shownName} onChange={(e) => setName(e.target.value)} maxLength={64} required disabled={followDiscord} aria-label={t('Nom affiché')} />
+          {followDiscord && <small>{t('Votre nom Discord, mis à jour à chaque connexion.')}</small>}
         </div>
         <label className="field">
-          <span>Description</span>
-          <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={280} rows={3} placeholder="Ce que vous faites, vos projets…" />
+          <span>{t('Description')}</span>
+          <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={280} rows={3} placeholder={t('Ce que vous faites, vos projets…')} />
           <small>{bio.length} / 280</small>
         </label>
         <label className="field">
-          <span>Email</span>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" />
-          <small>Pour les notifications, plus tard. {discord ? 'Prérempli avec celui de Discord.' : ''}</small>
+          <span>{t('Email')}</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('vous@exemple.com')} />
+          <small>{t('Pour les notifications, plus tard.')} {discord ? t('Prérempli avec celui de Discord.') : ''}</small>
         </label>
 
-        <h2>Ce que voient les autres membres</h2>
+        <h2>{t('Ce que voient les autres membres')}</h2>
         <div className="setting-row">
           <div className="header-title">
-            <strong>Mes apps et projets sur mon profil</strong>
-            <p className="muted">Leur nom, leur adresse et leur état. Jamais leur configuration ni leurs logs. Chaque app peut aussi être masquée depuis sa page ; un projet s’affiche tant qu’une de ses apps est visible.</p>
+            <strong>{t('Mes apps et projets sur mon profil')}</strong>
+            <p className="muted">{t('Leur nom, leur adresse et leur état. Jamais leur configuration ni leurs logs. Chaque app peut aussi être masquée depuis sa page ; un projet s’affiche tant qu’une de ses apps est visible.')}</p>
           </div>
-          <Switch checked={showApps} onChange={setShowApps} label="Afficher mes apps et projets sur mon profil" />
+          <Switch checked={showApps} onChange={setShowApps} label={t('Afficher mes apps et projets sur mon profil')} />
         </div>
         <div className="setting-row">
           <div className="header-title">
-            <strong>Mon email sur mon profil</strong>
-            <p className="muted">Pour qu’on puisse vous écrire{discord ? ' (Discord reste proposé)' : ''}.</p>
+            <strong>{t('Mon email sur mon profil')}</strong>
+            <p className="muted">{discord ? t('Pour qu’on puisse vous écrire (Discord reste proposé).') : t('Pour qu’on puisse vous écrire.')}</p>
           </div>
-          <Switch checked={showEmail && email !== ''} onChange={setShowEmail} disabled={email === ''} label="Afficher mon email sur mon profil" />
+          <Switch checked={showEmail && email !== ''} onChange={setShowEmail} disabled={email === ''} label={t('Afficher mon email sur mon profil')} />
         </div>
 
         <div className="panel-footer">
-          <span className="muted">Membre depuis le {new Date(user.createdAt * 1000).toLocaleDateString('fr-FR')}</span>
+          <span className="muted">{t('Membre depuis le {date}', { date: formatDate(user.createdAt) })}</span>
           <span className="spacer" />
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            Enregistrer
+            {t('Enregistrer')}
           </button>
         </div>
       </form>
@@ -396,7 +396,7 @@ function ProfilePanel({ user, onChange }: { user: User; onChange: () => void }) 
 
 /** A readable name for a browser's user agent: "Firefox · macOS". */
 function deviceName(ua: string): string {
-  if (!ua) return 'Appareil inconnu'
+  if (!ua) return t('Appareil inconnu')
   const browser = /Edg\//.test(ua)
     ? 'Edge'
     : /Firefox\//.test(ua)
@@ -407,7 +407,7 @@ function deviceName(ua: string): string {
           ? 'Safari'
           : /curl\//.test(ua)
             ? 'curl'
-            : 'Navigateur'
+            : t('Navigateur')
   const os = /iPhone|iPad/.test(ua)
     ? 'iOS'
     : /Android/.test(ua)
@@ -456,20 +456,20 @@ function SecurityPanel({ user }: { user: User }) {
         <PasswordPanel />
       ) : (
         <section className="panel">
-          <h2>Mot de passe</h2>
-          <p className="muted">Vous vous connectez avec Discord : votre mot de passe et votre double authentification se gèrent sur Discord.</p>
+          <h2>{t('Mot de passe')}</h2>
+          <p className="muted">{t('Vous vous connectez avec Discord : votre mot de passe et votre double authentification se gèrent sur Discord.')}</p>
         </section>
       )}
 
       <section className="panel">
         <div className="setting-row">
           <div className="header-title">
-            <h2>Appareils connectés</h2>
-            <p className="muted">Chaque connexion reste valable 30 jours.</p>
+            <h2>{t('Appareils connectés')}</h2>
+            <p className="muted">{t('Chaque connexion reste valable 30 jours.')}</p>
           </div>
           {others > 0 && (
             <button type="button" className="btn" onClick={() => signOut('others')}>
-              Déconnecter les autres
+              {t('Déconnecter les autres')}
             </button>
           )}
         </div>
@@ -482,14 +482,14 @@ function SecurityPanel({ user }: { user: User }) {
                 <span className="session-main">
                   <strong>{deviceName(s.userAgent)}</strong>
                   <span className="muted">
-                    {s.ip || 'IP inconnue'} · connecté le {new Date(s.createdAt * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
+                    {s.ip || t('IP inconnue')} · {t('connecté le {date}', { date: formatDateTime(s.createdAt, { dateStyle: 'short', timeStyle: 'short' }) })}
                   </span>
                 </span>
                 {s.current ? (
-                  <span className="badge badge-accent">cet appareil</span>
+                  <span className="badge badge-accent">{t('cet appareil')}</span>
                 ) : (
                   <button type="button" className="btn btn-small" onClick={() => signOut(s.id)}>
-                    Déconnecter
+                    {t('Déconnecter')}
                   </button>
                 )}
               </div>
@@ -513,15 +513,15 @@ function PasswordPanel() {
     e.preventDefault()
     setError('')
     setNotice('')
-    if (next.length < 12) return setError('Le nouveau mot de passe doit faire au moins 12 caractères.')
-    if (next !== confirm) return setError('Les deux nouveaux mots de passe ne correspondent pas.')
+    if (next.length < 12) return setError(t('Le nouveau mot de passe doit faire au moins 12 caractères.'))
+    if (next !== confirm) return setError(t('Les deux nouveaux mots de passe ne correspondent pas.'))
     setBusy(true)
     try {
       await api.changePassword(current, next)
       setCurrent('')
       setNext('')
       setConfirm('')
-      setNotice('Mot de passe changé. Vos autres appareils ont été déconnectés.')
+      setNotice(t('Mot de passe changé. Vos autres appareils ont été déconnectés.'))
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -531,19 +531,19 @@ function PasswordPanel() {
 
   return (
     <form className="panel" onSubmit={save}>
-      <h2>Mot de passe</h2>
+      <h2>{t('Mot de passe')}</h2>
       <label className="field">
-        <span>Mot de passe actuel</span>
+        <span>{t('Mot de passe actuel')}</span>
         <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
       </label>
       <div className="form-row">
         <label className="field">
-          <span>Nouveau mot de passe</span>
+          <span>{t('Nouveau mot de passe')}</span>
           <input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
-          <small>12 caractères minimum.</small>
+          <small>{t('12 caractères minimum.')}</small>
         </label>
         <label className="field">
-          <span>Confirmer</span>
+          <span>{t('Confirmer')}</span>
           <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
         </label>
       </div>
@@ -552,7 +552,7 @@ function PasswordPanel() {
       <div className="panel-footer">
         <span className="spacer" />
         <button type="submit" className="btn btn-primary" disabled={busy}>
-          Changer le mot de passe
+          {t('Changer le mot de passe')}
         </button>
       </div>
     </form>
@@ -588,7 +588,7 @@ function SSHKeys() {
   }
 
   async function remove(k: SSHKey) {
-    if (!window.confirm(`Retirer la clé « ${k.name} » ? Elle ne pourra plus se connecter.`)) return
+    if (!window.confirm(t('Retirer la clé « {name} » ? Elle ne pourra plus se connecter.', { name: k.name }))) return
     try {
       await api.deleteSSHKey(k.id)
       setKeys((keys ?? []).filter((x) => x.id !== k.id))
@@ -600,8 +600,8 @@ function SSHKeys() {
   return (
     <>
       <section className="panel">
-        <h2>Mes clés</h2>
-        {keys && keys.length === 0 && <p className="muted">Aucune clé : ajoutez-en une ci-dessous pour vous connecter en SSH.</p>}
+        <h2>{t('Mes clés')}</h2>
+        {keys && keys.length === 0 && <p className="muted">{t('Aucune clé : ajoutez-en une ci-dessous pour vous connecter en SSH.')}</p>}
         {keys && keys.length > 0 && (
           <ul className="key-list">
             {keys.map((k) => (
@@ -612,11 +612,11 @@ function SSHKeys() {
                     {k.type} · {k.fingerprint}
                   </span>
                   <span className="muted key-meta">
-                    Ajoutée {since(k.createdAt)} · {k.lastUsedAt ? `utilisée ${since(k.lastUsedAt)}` : 'jamais utilisée'}
+                    {t('Ajoutée {since}', { since: since(k.createdAt) })} · {k.lastUsedAt ? t('utilisée {since}', { since: since(k.lastUsedAt) }) : t('jamais utilisée')}
                   </span>
                 </span>
                 <button type="button" className="btn btn-small" onClick={() => remove(k)}>
-                  Retirer
+                  {t('Retirer')}
                 </button>
               </li>
             ))}
@@ -624,37 +624,36 @@ function SSHKeys() {
         )}
       </section>
       <section className="panel">
-        <h2>Ajouter une clé</h2>
+        <h2>{t('Ajouter une clé')}</h2>
         <ol className="steps-help">
           <li>
-            Sur votre ordinateur, affichez votre clé publique : <CopyField value="cat ~/.ssh/id_ed25519.pub" />
+            {t('Sur votre ordinateur, affichez votre clé publique :')} <CopyField value="cat ~/.ssh/id_ed25519.pub" />
           </li>
           <li>
-            Pas de clé ? Créez-en une : <CopyField value="ssh-keygen -t ed25519" />
+            {t('Pas de clé ? Créez-en une :')} <CopyField value="ssh-keygen -t ed25519" />
           </li>
-          <li>Collez la ligne entière ci-dessous (elle commence par ssh-ed25519).</li>
+          <li>{t('Collez la ligne entière ci-dessous (elle commence par ssh-ed25519).')}</li>
         </ol>
         <form className="form" onSubmit={add}>
           <label className="field">
-            <span>Clé publique</span>
-            <textarea className="mono" rows={3} value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder="ssh-ed25519 AAAAC3Nza… moi@portable" required spellCheck={false} />
+            <span>{t('Clé publique')}</span>
+            <textarea className="mono" rows={3} value={publicKey} onChange={(e) => setPublicKey(e.target.value)} placeholder={t('ssh-ed25519 AAAAC3Nza… moi@portable')} required spellCheck={false} />
           </label>
           <label className="field">
             <span>
-              Nom <span className="muted">(facultatif)</span>
+              {t('Nom')} <span className="muted">{t('(facultatif)')}</span>
             </span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Portable perso" maxLength={60} />
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Portable perso')} maxLength={60} />
           </label>
           {error && <p className="error">{error}</p>}
           <div>
             <button type="submit" className="btn btn-primary" disabled={busy || !publicKey.trim()}>
-              Ajouter
+              {t('Ajouter')}
             </button>
           </div>
         </form>
         <p className="muted">
-          Ensuite, la page de chaque app donne sa commande : <span className="mono">ssh monapp@… -p 2222</span>. Seules vos apps acceptent vos
-          clés (toutes, pour un admin).
+          {t('Ensuite, la page de chaque app donne sa commande :')} <span className="mono">ssh {t('monapp')}@… -p 2222</span>. {t('Seules vos apps acceptent vos clés (toutes, pour un admin).')}
         </p>
       </section>
     </>

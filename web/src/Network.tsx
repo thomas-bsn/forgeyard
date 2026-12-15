@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errorMessage, type App, type AppNetwork, type Diagnosis, type PathStep, type ProbeResult, type Topology, type TopoContainer, type TopoNode } from './api'
 import { AppLogo, since } from './ui'
+import { t } from './i18n'
 
 // How requests reach apps, and how the infrastructure is wired: an app's Réseau tab (its request path,
 // checked step by step), and for admins the Topologie and Tableau views of the Nodes page.
@@ -71,7 +72,7 @@ function Issue({ d, onFix, busy }: { d: Diagnosis; onFix?: (port: number) => voi
       </div>
       {d.fixPort && onFix && (
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onFix(d.fixPort!)}>
-          Utiliser {d.fixPort}
+          {t('Utiliser {port}', { port: d.fixPort })}
         </button>
       )}
     </div>
@@ -132,7 +133,7 @@ export function AppNetworkTab({ app, onChange }: { app: App; onChange: () => voi
     }
   }
 
-  if (!net) return error ? <p className="error">{error}</p> : <div className="empty-state">Vérification du chemin…</div>
+  if (!net) return error ? <p className="error">{error}</p> : <div className="empty-state">{t('Vérification du chemin…')}</div>
   const aliases = net.networks.flatMap((n) => n.aliases ?? [])
   const alias = aliases.includes(app.name) ? app.name : (aliases[0] ?? app.name)
 
@@ -140,13 +141,13 @@ export function AppNetworkTab({ app, onChange }: { app: App; onChange: () => voi
     <div className="network-tab">
       <section className="panel path-panel">
         <div className="path-panel-head">
-          <strong>{net.kind === 'sandbox' ? 'Chemin d’une connexion SSH' : 'Chemin d’une requête'}</strong>
+          <strong>{net.kind === 'sandbox' ? t('Chemin d’une connexion SSH') : t('Chemin d’une requête')}</strong>
           <span className="muted">
-            {net.url ?? ''} · vérifié {since(net.checkedAt)}
+            {net.url ?? ''} · {t('vérifié {since}', { since: since(net.checkedAt) })}
           </span>
           {net.url && (
             <button type="button" className="btn btn-small" disabled={busy} onClick={test}>
-              Tester maintenant
+              {t('Tester maintenant')}
             </button>
           )}
         </div>
@@ -154,27 +155,27 @@ export function AppNetworkTab({ app, onChange }: { app: App; onChange: () => voi
         {probe && (
           <p className={`probe ${probe.ok ? 'state-up' : 'state-down'}`}>
             {probe.status
-              ? `Réponse ${probe.status} en ${probe.ms} ms, depuis la machine de Forgeyard.`
-              : `Pas de réponse depuis la machine de Forgeyard : ${probe.error}`}
+              ? t('Réponse {status} en {ms} ms, depuis la machine de Forgeyard.', { status: probe.status, ms: probe.ms })
+              : t('Pas de réponse depuis la machine de Forgeyard : {error}', { error: probe.error ?? '' })}
           </p>
         )}
         {net.issues.map((d, i) => (
           <Issue key={i} d={d} onFix={fix} busy={busy} />
         ))}
-        {net.issues.length === 0 && <p className="muted path-allgood">Toutes les étapes vérifiables sont bonnes.</p>}
+        {net.issues.length === 0 && <p className="muted path-allgood">{t('Toutes les étapes vérifiables sont bonnes.')}</p>}
         {error && <p className="error">{error}</p>}
       </section>
 
       <section className="panel network-facts">
         <div className="network-facts-col">
-          <strong>Réseaux Docker</strong>
-          {!net.measured && <span className="muted">L’agent de ce node ne décrit pas encore ses réseaux : il le fera après sa mise à jour.</span>}
+          <strong>{t('Réseaux Docker')}</strong>
+          {!net.measured && <span className="muted">{t('L’agent de ce node ne décrit pas encore ses réseaux : il le fera après sa mise à jour.')}</span>}
           {net.networks.map((n) => (
             <div key={n.network} className="net-line">
               <span className="mono">{n.network}</span>
               <span className="muted">
                 {n.subnet ? `${n.subnet} · ` : ''}IP {n.ip || '—'}
-                {n.aliases?.length ? ` · nom ${n.aliases.join(', ')}` : ''}
+                {n.aliases?.length ? ` · ${t('nom {names}', { names: n.aliases.join(', ') })}` : ''}
               </span>
             </div>
           ))}
@@ -186,28 +187,27 @@ export function AppNetworkTab({ app, onChange }: { app: App; onChange: () => voi
                     {n}
                   </span>
                 ))}
-                {net.others > 0 && <span className="chip muted">+ {net.others} autre{net.others > 1 ? 's' : ''}</span>}
+                {net.others > 0 && <span className="chip muted">+ {net.others > 1 ? t('{n} autres', { n: net.others }) : t('{n} autre', { n: net.others })}</span>}
               </span>
               <small className="muted">
-                Ils peuvent joindre {app.name} par <span className="mono">{alias}{net.listening[0] ? `:${net.listening[0]}` : ''}</span> : c’est possible, pas
-                forcément utilisé.
+                {t('Ils peuvent joindre {name} par', { name: app.name })} <span className="mono">{alias}{net.listening[0] ? `:${net.listening[0]}` : ''}</span> {t(': c’est possible, pas forcément utilisé.')}
               </small>
             </>
           )}
         </div>
         <div className="network-facts-col">
-          <strong>Ports</strong>
+          <strong>{t('Ports')}</strong>
           <dl className="kv">
-            <dt>Écoute réelle</dt>
+            <dt>{t('Écoute réelle')}</dt>
             <dd className="mono">{net.listening.length ? net.listening.join(', ') : '—'}</dd>
             {net.routePort !== undefined && (
               <>
-                <dt>Route Traefik</dt>
+                <dt>{t('Route Traefik')}</dt>
                 <dd className={`mono ${net.listening.length && !net.listening.includes(net.routePort) ? 'state-down' : ''}`}>{net.routePort}</dd>
               </>
             )}
-            <dt>Publié sur le node</dt>
-            <dd className="mono">{net.published.length ? net.published.map((p) => `${p.hostPort}→${p.containerPort}`).join(' · ') : 'aucun (via Traefik)'}</dd>
+            <dt>{t('Publié sur le node')}</dt>
+            <dd className="mono">{net.published.length ? net.published.map((p) => `${p.hostPort}→${p.containerPort}`).join(' · ') : t('aucun (via Traefik)')}</dd>
           </dl>
         </div>
       </section>
@@ -235,14 +235,14 @@ export function useTopology() {
   return { topo, error, reload: load }
 }
 
-const roleLabels: Record<TopoContainer['role'], string> = {
-  app: 'app',
-  sandbox: 'sandbox',
+const roleLabels = (): Record<TopoContainer['role'], string> => ({
+  app: t('app'),
+  sandbox: t('sandbox'),
   traefik: 'Traefik',
   server: 'Forgeyard',
-  agent: 'agent',
-  external: 'externe',
-}
+  agent: t('agent'),
+  external: t('externe'),
+})
 
 /** Where a container sits in the topology: its node and its id. */
 function topoKey(n: TopoNode, c: TopoContainer) {
@@ -260,7 +260,7 @@ function chipLine(c: TopoContainer): string {
   if (c.role === 'sandbox') return 'sandbox · SSH'
   if (c.role === 'traefik') return ''
   if (c.url) {
-    if (c.listening.length && !c.listening.includes(c.routePort ?? 0)) return `route :${c.routePort} · écoute :${c.listening.join(', :')}`
+    if (c.listening.length && !c.listening.includes(c.routePort ?? 0)) return t('route :{route} · écoute :{ports}', { route: c.routePort ?? '', ports: c.listening.join(', :') })
     return `${shortImage(c.image)} :${c.routePort}`
   }
   if (c.published.length) return c.published.map((p) => (p.hostPort === p.containerPort ? `${p.hostPort}` : `${p.hostPort}→${p.containerPort}`)).join(', ')
@@ -270,14 +270,14 @@ function chipLine(c: TopoContainer): string {
 
 function traefikLine(n: TopoNode, c: TopoContainer): string {
   const published = c.published.map((p) => `:${p.hostPort}`)
-  if (n.ingressMode === 'traefik') return `${published.length ? published.join(' ') : ':80 :443'} publiés`
+  if (n.ingressMode === 'traefik') return t('{ports} publiés', { ports: published.length ? published.join(' ') : ':80 :443' })
   return `:${n.httpPort} (LAN)`
 }
 
 function nodeEntry(n: TopoNode, nodes: TopoNode[]): string {
-  if (n.relayedBy) return `via ${nodes.find((x) => x.id === n.relayedBy)?.name ?? 'la machine de Forgeyard'}`
+  if (n.relayedBy) return t('via {name}', { name: nodes.find((x) => x.id === n.relayedBy)?.name ?? t('la machine de Forgeyard') })
   if (n.ingressMode === 'traefik') return 'Traefik :80/:443'
-  return `derrière ton proxy · :${n.httpPort}`
+  return t('derrière ton proxy · :{port}', { port: n.httpPort })
 }
 
 function containerTone(c: TopoContainer): string {
@@ -332,7 +332,7 @@ export function TopologyMap() {
     for (const n of fronts) out.push({ from: 'entry', to: traefikOf(n), kind: 'entry', tone: 'up' })
     for (const n of nodes) {
       const front = nodes.find((x) => x.id === n.relayedBy)
-      if (front) out.push({ from: traefikOf(front), to: traefikOf(n), kind: 'relay', tone: 'relay', label: n.ingressMode === 'tunnel' ? 'tunnel' : 'relais LAN' })
+      if (front) out.push({ from: traefikOf(front), to: traefikOf(n), kind: 'relay', tone: 'relay', label: n.ingressMode === 'tunnel' ? t('tunnel') : t('relais LAN') })
       for (const c of n.containers) {
         const key = topoKey(n, c)
         if (!c.url || !visible(c)) continue
@@ -394,7 +394,7 @@ export function TopologyMap() {
     return () => ro.disconnect()
   }, [topo, selected, routes, zones, possible, externals])
 
-  if (!topo) return error ? <p className="error">{error}</p> : <div className="empty-state">Lecture de l’infrastructure…</div>
+  if (!topo) return error ? <p className="error">{error}</p> : <div className="empty-state">{t('Lecture de l’infrastructure…')}</div>
   const local = nodes.find((n) => n.isLocal)
   const issues = nodes.flatMap((n) => n.containers.filter((c) => c.issue && visible(c)))
   const dim = (key: string) => !!sel && key !== `c:${selected}` && !onPath.has(key) && !(possible && reachable.has(key.slice(2)))
@@ -402,26 +402,26 @@ export function TopologyMap() {
   return (
     <div className="topo">
       <div className="topo-toolbar">
-        <span className="muted topo-hint">Cliquez un conteneur : il s’inspecte à droite et son chemin s’allume.</span>
+        <span className="muted topo-hint">{t('Cliquez un conteneur : il s’inspecte à droite et son chemin s’allume.')}</span>
         {issues.length > 0 && (
           <span className="topo-issues">
-            {issues.length} problème{issues.length > 1 ? 's' : ''}
+            {issues.length > 1 ? t('{n} problèmes', { n: issues.length }) : t('{n} problème', { n: issues.length })}
           </span>
         )}
         <span className="topo-filters">
-          <FilterChip on={routes} set={setRoutes} label="Routes" />
-          <FilterChip on={zones} set={setZones} label="Réseaux" />
-          <FilterChip on={possible} set={setPossible} label="Liens possibles" />
-          <FilterChip on={externals} set={setExternals} label="Conteneurs externes" />
+          <FilterChip on={routes} set={setRoutes} label={t('Routes')} />
+          <FilterChip on={zones} set={setZones} label={t('Réseaux')} />
+          <FilterChip on={possible} set={setPossible} label={t('Liens possibles')} />
+          <FilterChip on={externals} set={setExternals} label={t('Conteneurs externes')} />
         </span>
       </div>
       <div className="topo-body">
         <div className="panel topo-canvas" ref={box} onClick={() => setSelected('')}>
           <svg className="topo-lines" aria-hidden="true">
             <defs>
-              {['up', 'warn', 'down', 'relay', 'muted', 'idle'].map((t) => (
-                <marker key={t} id={`topo-arrow-${t}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                  <path d="M0 0L10 5L0 10z" className={`topo-arrow-${t}`} />
+              {['up', 'warn', 'down', 'relay', 'muted', 'idle'].map((tone) => (
+                <marker key={tone} id={`topo-arrow-${tone}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 0L10 5L0 10z" className={`topo-arrow-${tone}`} />
                 </marker>
               ))}
             </defs>
@@ -446,25 +446,25 @@ export function TopologyMap() {
               </g>
             ))}
           </svg>
-          <span className="topo-col-label topo-head-internet">Internet</span>
-          <span className="topo-col-label topo-head-entry">Entrée</span>
-          <span className="topo-col-label topo-head-nodes">Nodes · réseaux · conteneurs</span>
+          <span className="topo-col-label topo-head-internet">{t('Internet')}</span>
+          <span className="topo-col-label topo-head-entry">{t('Entrée')}</span>
+          <span className="topo-col-label topo-head-nodes">{t('Nodes · réseaux · conteneurs')}</span>
           <div className="topo-col-internet">
             <div className={`topo-globe ${dim('internet') ? 'dim' : ''}`} data-topo="internet">
               <StepIcon k="visitor" />
-              <span>visiteurs</span>
+              <span>{t('visiteurs')}</span>
             </div>
           </div>
           <div className="topo-col-entry">
             <div className={`topo-box ${dim('entry') ? 'dim' : ''}`} data-topo="entry">
-              <strong>Box{topo.publicIp ? ` · ${topo.publicIp}` : ''}</strong>
+              <strong>{t('Box')}{topo.publicIp ? ` · ${topo.publicIp}` : ''}</strong>
               <span className="mono">:80 :443 → {local?.name ?? 'Forgeyard'}</span>
               {topo.sshPort ? (
                 <span className="mono">
                   :{topo.sshPort} → {local?.name ?? 'Forgeyard'} (SSH)
                 </span>
               ) : null}
-              <span className="muted">{topo.domain ? `DNS *.${topo.domain}` : 'pas de domaine'}</span>
+              <span className="muted">{topo.domain ? `DNS *.${topo.domain}` : t('pas de domaine')}</span>
             </div>
           </div>
           <div className="topo-nodes">
@@ -494,12 +494,12 @@ export function TopologyMap() {
                     <span className="muted">
                       {n.localIp ? `${n.localIp} · ` : ''}
                       {nodeEntry(n, nodes)}
-                      {n.state === 'offline' ? ' · hors ligne' : ''}
+                      {n.state === 'offline' ? ` · ${t('hors ligne')}` : ''}
                     </span>
                   </header>
                   {!n.measured && (
                     <p className="muted topo-node-note">
-                      {n.state === 'offline' ? 'Hors ligne : sa dernière description n’est pas connue.' : 'L’agent de ce node ne décrit pas encore ses réseaux : il le fera après sa mise à jour.'}
+                      {n.state === 'offline' ? t('Hors ligne : sa dernière description n’est pas connue.') : t('L’agent de ce node ne décrit pas encore ses réseaux : il le fera après sa mise à jour.')}
                     </p>
                   )}
                   {traefik && (
@@ -527,9 +527,9 @@ export function TopologyMap() {
                         net ? (
                           <div key={net.name} className={`topo-zone ${net.name === 'forgeyard' ? '' : 'topo-zone-ext'}`}>
                             <span className="topo-zone-label mono">
-                              {net.name === 'forgeyard' ? 'réseau forgeyard' : net.name}
+                              {net.name === 'forgeyard' ? t('réseau forgeyard') : net.name}
                               {net.subnet ? ` · ${net.subnet}` : ''}
-                              {net.internal ? ' · interne' : ''}
+                              {net.internal ? ` · ${t('interne')}` : ''}
                             </span>
                             <div className="topo-chips">{members.map(chip)}</div>
                           </div>
@@ -541,7 +541,7 @@ export function TopologyMap() {
                       )}
                       {loose.length > 0 && (
                         <div className="topo-zone topo-zone-host">
-                          <span className="topo-zone-label mono">réseau de l’hôte</span>
+                          <span className="topo-zone-label mono">{t('réseau de l’hôte')}</span>
                           <div className="topo-chips">{loose.map(chip)}</div>
                         </div>
                       )}
@@ -581,7 +581,7 @@ function ContainerChip({ c, n, also, selected, onSelect, dim }: { c: TopoContain
       }}
     >
       {c.issue && (
-        <span className="topo-bang" aria-label="problème">
+        <span className="topo-bang" aria-label={t('problème')}>
           !
         </span>
       )}
@@ -590,7 +590,7 @@ function ContainerChip({ c, n, also, selected, onSelect, dim }: { c: TopoContain
         <strong>{c.name}</strong>
       </span>
       <span className="mono topo-chip-line">{chipLine(c)}</span>
-      {also && <span className="topo-chip-also">aussi sur le réseau forgeyard (Traefik)</span>}
+      {also && <span className="topo-chip-also">{t('aussi sur le réseau forgeyard (Traefik)')}</span>}
     </button>
   )
 }
@@ -603,33 +603,32 @@ function Inspector({ sel, nodes, onChange }: { sel: { n: TopoNode; c: TopoContai
     <div className="topo-legend">
       <ul>
         <li>
-          <span className="legend-line legend-route" /> route configurée
+          <span className="legend-line legend-route" /> {t('route configurée')}
         </li>
         <li>
-          <span className="legend-line legend-relay" /> relais
+          <span className="legend-line legend-relay" /> {t('relais')}
         </li>
         <li>
-          <span className="legend-line legend-down" /> en erreur
+          <span className="legend-line legend-down" /> {t('en erreur')}
         </li>
         <li>
-          <span className="legend-box" /> réseau d’un projet Compose : ses services s’y joignent par leur nom
+          <span className="legend-box" /> {t('réseau d’un projet Compose : ses services s’y joignent par leur nom')}
         </li>
         <li>
-          <span className="legend-box legend-box-main" /> réseau partagé des apps
+          <span className="legend-box legend-box-main" /> {t('réseau partagé des apps')}
         </li>
         <li>
-          <span className="dot dot-up" /> en ligne, ou job terminé
+          <span className="dot dot-up" /> {t('en ligne, ou job terminé')}
         </li>
         <li>
-          <span className="dot dot-idle" /> terminé de lui-même
+          <span className="dot dot-idle" /> {t('terminé de lui-même')}
         </li>
         <li>
-          <span className="dot dot-down" /> arrêté ou en erreur
+          <span className="dot dot-down" /> {t('arrêté ou en erreur')}
         </li>
       </ul>
       <p className="muted">
-        Un conteneur sur plusieurs réseaux n’est dessiné qu’une fois, dans le réseau de son projet. Liens « possibles » (même réseau) masqués par défaut : être sur un même
-        réseau permet de se joindre, sans dire qu’on le fait.
+        {t('Un conteneur sur plusieurs réseaux n’est dessiné qu’une fois, dans le réseau de son projet. Liens « possibles » (même réseau) masqués par défaut : être sur un même réseau permet de se joindre, sans dire qu’on le fait.')}
       </p>
     </div>
   )
@@ -637,8 +636,8 @@ function Inspector({ sel, nodes, onChange }: { sel: { n: TopoNode; c: TopoContai
     const problems = nodes.flatMap((n) => n.containers.filter((c) => c.issue).map((c) => ({ n, c })))
     return (
       <aside className="panel topo-inspector">
-        <strong>Inspecter</strong>
-        <span className="muted">Cliquez un conteneur pour voir ses réseaux, ses ports et le chemin de ses visites.</span>
+        <strong>{t('Inspecter')}</strong>
+        <span className="muted">{t('Cliquez un conteneur pour voir ses réseaux, ses ports et le chemin de ses visites.')}</span>
         {problems.map(({ n, c }) => (
           <div key={n.id + c.id} className="topo-problem">
             <strong>
@@ -661,7 +660,7 @@ function Inspector({ sel, nodes, onChange }: { sel: { n: TopoNode; c: TopoContai
           <strong>{c.role === 'traefik' ? 'traefik' : c.name}</strong>
           <span className="muted">
             {n.name}
-            {c.ownerName ? ` · ${c.ownerName}` : c.role !== 'app' ? ` · ${roleLabels[c.role]}` : ''}
+            {c.ownerName ? ` · ${c.ownerName}` : c.role !== 'app' ? ` · ${roleLabels()[c.role]}` : ''}
           </span>
         </span>
       </div>
@@ -686,7 +685,7 @@ function Inspector({ sel, nodes, onChange }: { sel: { n: TopoNode; c: TopoContai
                 }
               }}
             >
-              Utiliser {c.issue.fixPort}
+              {t('Utiliser {port}', { port: c.issue.fixPort })}
             </button>
           )}
         </div>
@@ -695,17 +694,17 @@ function Inspector({ sel, nodes, onChange }: { sel: { n: TopoNode; c: TopoContai
       <dl className="kv">
         <dt>IP</dt>
         <dd className="mono">{first?.ip || '—'}</dd>
-        <dt>Alias</dt>
+        <dt>{t('Alias')}</dt>
         <dd className="mono">{first?.aliases?.length ? first.aliases.join(', ') : '—'}</dd>
-        <dt>Réseaux</dt>
-        <dd className="mono">{c.endpoints.length ? c.endpoints.map((e) => e.network).join(', ') : 'hôte'}</dd>
-        <dt>Écoute</dt>
+        <dt>{t('Réseaux')}</dt>
+        <dd className="mono">{c.endpoints.length ? c.endpoints.map((e) => e.network).join(', ') : t('hôte')}</dd>
+        <dt>{t('Écoute')}</dt>
         <dd className="mono">{c.listening.length ? c.listening.join(', ') : '—'}</dd>
-        <dt>Hôte</dt>
+        <dt>{t('Hôte')}</dt>
         <dd className="mono">{c.published.length ? c.published.map((p) => `${p.hostPort}→${p.containerPort}`).join(' ') : '—'}</dd>
         {c.url && (
           <>
-            <dt>Route</dt>
+            <dt>{t('Route')}</dt>
             <dd className="mono">
               {c.url.replace('https://', '')} → :{c.routePort}
             </dd>
@@ -715,10 +714,10 @@ function Inspector({ sel, nodes, onChange }: { sel: { n: TopoNode; c: TopoContai
       {c.appId && (
         <>
           <a className="btn btn-block" href={`#/apps/${c.appId}`}>
-            Ouvrir l’app
+            {t('Ouvrir l’app')}
           </a>
           <a className="btn btn-block" href={`#/apps/${c.appId}/network`}>
-            Voir le chemin complet
+            {t('Voir le chemin complet')}
           </a>
         </>
       )}
@@ -733,7 +732,7 @@ type TableFilter = { query: string; problemsFirst: boolean; externals: boolean }
 export function TopologyTable() {
   const { topo, error } = useTopology()
   const [f, setF] = useState<TableFilter>({ query: '', problemsFirst: true, externals: false })
-  if (!topo) return error ? <p className="error">{error}</p> : <div className="empty-state">Lecture de l’infrastructure…</div>
+  if (!topo) return error ? <p className="error">{error}</p> : <div className="empty-state">{t('Lecture de l’infrastructure…')}</div>
   const q = f.query.trim().toLowerCase()
   const groups = topo.nodes.map((n) => {
     let rows = n.containers.filter(
@@ -754,27 +753,27 @@ export function TopologyTable() {
   return (
     <div className="topo">
       <div className="topo-toolbar">
-        <input className="search-input" placeholder="Filtrer : nom, image, IP, réseau…" value={f.query} onChange={(e) => setF({ ...f, query: e.target.value })} />
+        <input className="search-input" placeholder={t('Filtrer : nom, image, IP, réseau…')} value={f.query} onChange={(e) => setF({ ...f, query: e.target.value })} />
         <label className="chip-toggle">
-          <input type="checkbox" checked={f.problemsFirst} onChange={(e) => setF({ ...f, problemsFirst: e.target.checked })} /> Problèmes d’abord
+          <input type="checkbox" checked={f.problemsFirst} onChange={(e) => setF({ ...f, problemsFirst: e.target.checked })} /> {t('Problèmes d’abord')}
         </label>
         <label className="chip-toggle">
-          <input type="checkbox" checked={f.externals} onChange={(e) => setF({ ...f, externals: e.target.checked })} /> Conteneurs externes
+          <input type="checkbox" checked={f.externals} onChange={(e) => setF({ ...f, externals: e.target.checked })} /> {t('Conteneurs externes')}
         </label>
         <span className="muted topo-hint">
-          {networks} réseau{networks > 1 ? 'x' : ''} · {containers} conteneurs · {issues.length} problème{issues.length > 1 ? 's' : ''}
+          {networks > 1 ? t('{n} réseaux', { n: networks }) : t('{n} réseau', { n: networks })} · {t('{n} conteneurs', { n: containers })} · {issues.length > 1 ? t('{n} problèmes', { n: issues.length }) : t('{n} problème', { n: issues.length })}
         </span>
       </div>
       <div className="panel topo-table-wrap">
         <table className="topo-table">
           <thead>
             <tr>
-              <th>Conteneur</th>
-              <th>Réseaux et IP</th>
-              <th>Écoute</th>
-              <th>Publié sur le node</th>
-              <th>Route Traefik</th>
-              <th>Problème</th>
+              <th>{t('Conteneur')}</th>
+              <th>{t('Réseaux et IP')}</th>
+              <th>{t('Écoute')}</th>
+              <th>{t('Publié sur le node')}</th>
+              <th>{t('Route Traefik')}</th>
+              <th>{t('Problème')}</th>
             </tr>
           </thead>
           <tbody>
@@ -785,7 +784,7 @@ export function TopologyTable() {
                   <span className="muted">
                     {' '}
                     · {n.localIp ?? ''} · {nodeEntry(n, topo.nodes)}
-                    {!n.measured && n.state === 'online' ? ' · agent à mettre à jour' : ''}
+                    {!n.measured && n.state === 'online' ? ` · ${t('agent à mettre à jour')}` : ''}
                   </span>
                 </td>
               </tr>,
@@ -794,13 +793,13 @@ export function TopologyTable() {
                   <td>
                     <span className={`dot dot-${containerTone(c)}`} />{' '}
                     {c.appId ? <a href={`#/apps/${c.appId}`}>{c.name}</a> : <strong>{c.role === 'traefik' ? 'Traefik' : c.name}</strong>}{' '}
-                    <span className="topo-role">{roleLabels[c.role]}</span>
+                    <span className="topo-role">{roleLabels()[c.role]}</span>
                   </td>
                   <td>
                     <span className="chips-row">
                       {c.endpoints.length
                         ? c.endpoints.map((e) => (
-                            <span key={e.network} className="net-chip mono" title={e.aliases?.length ? `noms : ${e.aliases.join(', ')}` : undefined}>
+                            <span key={e.network} className="net-chip mono" title={e.aliases?.length ? t('noms : {names}', { names: e.aliases.join(', ') }) : undefined}>
                               {e.network} <b>{e.ip || '—'}</b>
                             </span>
                           ))
@@ -819,7 +818,7 @@ export function TopologyTable() {
           </tbody>
         </table>
       </div>
-      <p className="muted topo-legend">Deux conteneurs sur le même réseau peuvent se joindre par leur nom ; le tableau ne dit pas s’ils le font.</p>
+      <p className="muted topo-legend">{t('Deux conteneurs sur le même réseau peuvent se joindre par leur nom ; le tableau ne dit pas s’ils le font.')}</p>
     </div>
   )
 }
