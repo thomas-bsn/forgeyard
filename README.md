@@ -159,7 +159,7 @@ Versions 0.1 to 0.5 of the [roadmap](docs/roadmap.md) are mostly done; GitHub bu
 - No HTTP security headers (CSP, HSTS) and no ACME email for Let's Encrypt.
 - All apps on a node share the `forgeyard` Docker network.
 - Volumes do not follow an app moved to another node.
-- The UI, the documentation and the ADRs are in French only.
+- The UI is in English by default, with French available from the account menu. The documentation and the ADRs are in French only.
 
 ## License
 
