@@ -4,13 +4,14 @@ import { stateLabels } from './Apps'
 import { Banner } from './Profile'
 import { kindLabels, ProjectLogo, projectStates } from './Projects'
 import { AppLogo, Avatar, since } from './ui'
+import { formatDate, t } from './i18n'
 
-const roleLabels: Record<Member['role'], string> = { superadmin: 'superadmin', admin: 'admin', user: 'membre' }
+const roleLabels = (): Record<Member['role'], string> => ({ superadmin: t('superadmin'), admin: t('admin'), user: t('membre') })
 
 /** How many apps and projects a member shows: "3 apps · 1 projet". */
 function shownCounts(apps: number, projects: number): string {
-  const a = `${apps} app${apps > 1 ? 's' : ''}`
-  return projects === 0 ? a : `${a} · ${projects} projet${projects > 1 ? 's' : ''}`
+  const a = apps > 1 ? t('{n} apps', { n: apps }) : t('{n} app', { n: apps })
+  return projects === 0 ? a : `${a} · ${projects > 1 ? t('{n} projets', { n: projects }) : t('{n} projet', { n: projects })}`
 }
 
 /** A state with no colour of its own (arrêtée, terminée) gets a quiet grey dot rather than an empty one. */
@@ -35,14 +36,14 @@ export function MemberGrid() {
     <div className="section">
       <div className="toolbar">
         <h1 className="toolbar-title">
-          Membres <span className="muted">{members?.length ?? 0}</span>
+          {t('Membres')} <span className="muted">{members?.length ?? 0}</span>
         </h1>
         <label className="search">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
           </svg>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Nom, description…" aria-label="Rechercher un membre" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Nom, description…')} aria-label={t('Rechercher un membre')} />
         </label>
       </div>
       {error && <p className="error">{error}</p>}
@@ -53,7 +54,7 @@ export function MemberGrid() {
             <span className="member-card-main">
               <strong>{m.displayName}</strong>
               <span className="muted">
-                {roleLabels[m.role]} · {shownCounts(m.publicApps, m.publicProjects)}
+                {roleLabels()[m.role]} · {shownCounts(m.publicApps, m.publicProjects)}
               </span>
               {m.bio && <span className="member-bio">{m.bio}</span>}
             </span>
@@ -77,7 +78,7 @@ function MemberAppRow({ app }: { app: MemberApp }) {
           {app.url.replace(/^https?:\/\//, '')} ↗
         </a>
       ) : (
-        <span className="muted member-app-url">{app.kind ? (kindLabels[app.kind] ?? app.kind) : 'pas d’adresse web'}</span>
+        <span className="muted member-app-url">{app.kind ? (kindLabels[app.kind] ?? app.kind) : t('pas d’adresse web')}</span>
       )}
     </div>
   )
@@ -93,10 +94,10 @@ function MemberProjectRow({ project }: { project: MemberProject }) {
       <span className={dot(st.tone)} title={st.label} />
       <strong>{project.name}</strong>
       <span className="member-project-label">
-        {apps} app{apps > 1 ? 's' : ''} · {st.label}
+        {apps > 1 ? t('{n} apps', { n: apps }) : t('{n} app', { n: apps })} · {st.label}
       </span>
       <span className={project.url ? 'member-app-url' : 'muted member-app-url'}>
-        {project.url ? `${project.url.replace(/^https?:\/\//, '')} ↗` : 'aucun service exposé'}
+        {project.url ? `${project.url.replace(/^https?:\/\//, '')} ↗` : t('aucun service exposé')}
       </span>
       <span className="row-chevron" aria-hidden="true">
         ›
@@ -135,25 +136,25 @@ function MemberProfileView({ p, me }: { p: MemberProfile; me: User }) {
           <div className="member-head-main">
             <h1>{p.displayName}</h1>
             <span className="muted">
-              {roleLabels[p.role]} · membre depuis {new Date(p.createdAt * 1000).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
+              {roleLabels()[p.role]} · {t('membre depuis {date}', { date: formatDate(p.createdAt, { month: 'long', year: 'numeric' }) })}
             </span>
             {p.bio && <p className="member-bio-full">{p.bio}</p>}
           </div>
           <div className="row-actions">
             {self ? (
               <a className="btn" href="#/profile">
-                Modifier mon profil
+                {t('Modifier mon profil')}
               </a>
             ) : (
               <>
                 {p.discordId && (
                   <a className="btn btn-discord" href={`https://discord.com/users/${p.discordId}`} target="_blank" rel="noopener noreferrer">
-                    Écrire sur Discord
+                    {t('Écrire sur Discord')}
                   </a>
                 )}
                 {p.email && (
                   <a className="btn" href={`mailto:${p.email}`}>
-                    Envoyer un email
+                    {t('Envoyer un email')}
                   </a>
                 )}
               </>
@@ -165,19 +166,19 @@ function MemberProfileView({ p, me }: { p: MemberProfile; me: User }) {
       <div className="member-columns">
         {!p.showApps ? (
           <section className="panel">
-            <h2>Apps et projets</h2>
+            <h2>{t('Apps et projets')}</h2>
             <p className="muted">
-              {self ? 'Vous avez choisi de ne pas afficher vos apps ni vos projets.' : `${p.displayName} n’affiche ni ses apps ni ses projets.`}
+              {self ? t('Vous avez choisi de ne pas afficher vos apps ni vos projets.') : t('{name} n’affiche ni ses apps ni ses projets.', { name: p.displayName })}
             </p>
           </section>
         ) : (
           <>
             <section className="panel member-lists">
               <h2>
-                Apps <span className="section-count">{p.apps.length}</span>
+                {t('Apps')} <span className="section-count">{p.apps.length}</span>
               </h2>
               {p.apps.length === 0 ? (
-                <p className="muted">Aucune app seule : celles des projets sont listées dans leur projet.</p>
+                <p className="muted">{t('Aucune app seule : celles des projets sont listées dans leur projet.')}</p>
               ) : (
                 <div className="mini-list">
                   {p.apps.map((a) => (
@@ -186,10 +187,10 @@ function MemberProfileView({ p, me }: { p: MemberProfile; me: User }) {
                 </div>
               )}
               <h2>
-                Projets <span className="section-count">{p.projects.length}</span>
+                {t('Projets')} <span className="section-count">{p.projects.length}</span>
               </h2>
               {p.projects.length === 0 ? (
-                <p className="muted">Aucun projet.</p>
+                <p className="muted">{t('Aucun projet.')}</p>
               ) : (
                 <div className="mini-list">
                   {p.projects.map((proj) => (
@@ -199,9 +200,9 @@ function MemberProfileView({ p, me }: { p: MemberProfile; me: User }) {
               )}
             </section>
             <section className="panel">
-              <h2>Activité récente</h2>
+              <h2>{t('Activité récente')}</h2>
               {p.activity.length === 0 ? (
-                <p className="muted">Rien pour le moment.</p>
+                <p className="muted">{t('Rien pour le moment.')}</p>
               ) : (
                 <ol className="timeline">
                   {p.activity.map((e, i) => (

@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'react'
 import { AccessEntry, AccessList, AccessRole, Member, api, errorMessage } from './api'
 import { Avatar } from './ui'
+import { t } from './i18n'
 
-export const roleLabel: Record<AccessEntry['role'], string> = { owner: 'Propriétaire', contributor: 'Contributeur', viewer: 'Lecteur' }
+// Getters: read in the current language at each use, not frozen at module load.
+export const roleLabel: Record<AccessEntry['role'], string> = {
+  get owner() { return t('Propriétaire') },
+  get contributor() { return t('Contributeur') },
+  get viewer() { return t('Lecteur') },
+}
 
 /** The small mention shown on an app or a project that someone shared with the signed-in user. */
 export function RoleBadge({ role, via }: { role?: AccessRole; via?: 'project' }) {
   if (!role) return null
   return (
-    <span className="badge" title={via === 'project' ? 'Ce rôle vient de son projet' : undefined}>
+    <span className="badge" title={via === 'project' ? t('Ce rôle vient de son projet') : undefined}>
       {roleLabel[role]}
-      {via === 'project' ? ' · via le projet' : ''}
+      {via === 'project' ? ` · ${t('via le projet')}` : ''}
     </span>
   )
 }
@@ -50,7 +56,7 @@ export default function Access({ kind, id, name, owner, onTransferred }: { kind:
     }
   }
 
-  if (!list) return error ? <p className="error">{error}</p> : <div className="empty-state">Chargement…</div>
+  if (!list) return error ? <p className="error">{error}</p> : <div className="empty-state">{t('Chargement…')}</div>
 
   const taken = new Set([list.owner.userId, ...list.members.filter((m) => !m.via).map((m) => m.userId)])
   const candidates = people.filter((p) => !taken.has(p.id))
@@ -58,9 +64,9 @@ export default function Access({ kind, id, name, owner, onTransferred }: { kind:
   return (
     <div className="access">
       <p className="muted">
-        {kind === 'apps' ? 'Cette app' : 'Ce projet'} est à {list.owner.displayName}. Un <strong>lecteur</strong> voit son état et ses logs. Un{' '}
-        <strong>contributeur</strong> peut aussi la déployer et modifier sa configuration et ses variables, sans pouvoir les lire, la supprimer ni ouvrir de
-        terminal.
+        {kind === 'apps' ? t('Cette app est à {name}.', { name: list.owner.displayName }) : t('Ce projet est à {name}.', { name: list.owner.displayName })} {t('Un')} <strong>{t('lecteur')}</strong>{' '}
+        {t('voit son état et ses logs. Un')} <strong>{t('contributeur')}</strong>{' '}
+        {t('peut aussi la déployer et modifier sa configuration et ses variables, sans pouvoir les lire, la supprimer ni ouvrir de terminal.')}
       </p>
       <ul className="access-list">
         {[list.owner, ...list.members].map((m) => (
@@ -68,21 +74,21 @@ export default function Access({ kind, id, name, owner, onTransferred }: { kind:
             <span className="header-title">
               <Avatar url={m.avatarUrl} name={m.displayName} size={28} />
               <a href={`#/u/${m.userId}`}>{m.displayName}</a>
-              {m.via && <span className="muted"> · via le projet</span>}
+              {m.via && <span className="muted"> · {t('via le projet')}</span>}
             </span>
             {owner && m.role !== 'owner' && !m.via ? (
               <>
                 <select
-                  aria-label={`Rôle de ${m.displayName}`}
+                  aria-label={t('Rôle de {name}', { name: m.displayName })}
                   value={m.role}
                   disabled={busy}
                   onChange={(e) => run(() => api.setAccess(kind, id, m.userId, e.target.value as AccessRole))}
                 >
-                  <option value="viewer">Lecteur</option>
-                  <option value="contributor">Contributeur</option>
+                  <option value="viewer">{t('Lecteur')}</option>
+                  <option value="contributor">{t('Contributeur')}</option>
                 </select>
                 <button type="button" className="btn btn-small" disabled={busy} onClick={() => run(() => api.removeAccess(kind, id, m.userId))}>
-                  Retirer
+                  {t('Retirer')}
                 </button>
               </>
             ) : (
@@ -100,20 +106,20 @@ export default function Access({ kind, id, name, owner, onTransferred }: { kind:
             if (pick) run(() => api.setAccess(kind, id, Number(pick), role), () => setPick(''))
           }}
         >
-          <select aria-label="Membre à ajouter" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Ajouter quelqu’un…</option>
+          <select aria-label={t('Membre à ajouter')} value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">{t('Ajouter quelqu’un…')}</option>
             {candidates.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.displayName}
               </option>
             ))}
           </select>
-          <select aria-label="Rôle" value={role} onChange={(e) => setRole(e.target.value as AccessRole)}>
-            <option value="viewer">Lecteur</option>
-            <option value="contributor">Contributeur</option>
+          <select aria-label={t('Rôle')} value={role} onChange={(e) => setRole(e.target.value as AccessRole)}>
+            <option value="viewer">{t('Lecteur')}</option>
+            <option value="contributor">{t('Contributeur')}</option>
           </select>
           <button type="submit" className="btn btn-small" disabled={busy || !pick}>
-            Ajouter
+            {t('Ajouter')}
           </button>
         </form>
       )}
@@ -121,12 +127,12 @@ export default function Access({ kind, id, name, owner, onTransferred }: { kind:
 
       {owner && (
         <div className="access-transfer">
-          <strong>Transférer la propriété</strong>
+          <strong>{t('Transférer la propriété')}</strong>
           <span className="muted">
-            {name} (et ses services, pour un projet) passe à la personne choisie : vous n’y aurez plus accès, sauf si elle vous donne un rôle.
+            {t('{name} (et ses services, pour un projet) passe à la personne choisie : vous n’y aurez plus accès, sauf si elle vous donne un rôle.', { name })}
           </span>
           <TransferTo candidates={people.filter((p) => p.id !== list.owner.userId)} disabled={busy} onPick={(p) => {
-            if (window.confirm(`Transférer « ${name} » à ${p.displayName} ? Vous perdrez l’accès à ${kind === 'apps' ? 'cette app' : 'ce projet'}.`)) {
+            if (window.confirm(kind === 'apps' ? t('Transférer « {name} » à {to} ? Vous perdrez l’accès à cette app.', { name, to: p.displayName }) : t('Transférer « {name} » à {to} ? Vous perdrez l’accès à ce projet.', { name, to: p.displayName }))) {
               run(() => api.transfer(kind, id, p.id), onTransferred)
             }
           }} />
@@ -140,8 +146,8 @@ function TransferTo({ candidates, disabled, onPick }: { candidates: Member[]; di
   const [pick, setPick] = useState('')
   return (
     <span className="access-add">
-      <select aria-label="Nouveau propriétaire" value={pick} onChange={(e) => setPick(e.target.value)}>
-        <option value="">Choisir…</option>
+      <select aria-label={t('Nouveau propriétaire')} value={pick} onChange={(e) => setPick(e.target.value)}>
+        <option value="">{t('Choisir…')}</option>
         {candidates.map((p) => (
           <option key={p.id} value={p.id}>
             {p.displayName}
@@ -157,7 +163,7 @@ function TransferTo({ candidates, disabled, onPick }: { candidates: Member[]; di
           if (p) onPick(p)
         }}
       >
-        Transférer…
+        {t('Transférer…')}
       </button>
     </span>
   )

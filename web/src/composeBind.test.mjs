@@ -23,3 +23,11 @@ test('short syntax retains extra mount options and other services', () => {
   assert.deepEqual(parse(updated).services.db, parse(original).services.db)
   assert.equal(addBindToCompose('services: [broken', 'app', '/a', '/b', false), null)
 })
+
+test('errors follow the language chosen when they happen', async () => {
+  const { setLang } = await import('./i18n.ts')
+  setLang('en')
+  assert.throws(() => composeBinds('services: [broken'), { message: 'Fix the Compose syntax before changing the mounts.' })
+  setLang('fr')
+  assert.throws(() => composeBinds('services: [broken'), { message: 'Corrigez la syntaxe du Compose avant de modifier les montages.' })
+})

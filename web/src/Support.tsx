@@ -1,15 +1,16 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, errorMessage, type App, type BindRequest, type Ticket, type TicketDetail, type TicketKind, type User } from './api'
 import { Avatar, Modal, since } from './ui'
+import { formatDateTime, t } from './i18n'
 import { BindRequestDetail, bindStatusLabels } from './BindRequests'
 
 const POLL_MS = 15000
 
-const kinds: { key: TicketKind; label: string; text: string; icon: ReactNode }[] = [
+const kinds = (): { key: TicketKind; label: string; text: string; icon: ReactNode }[] => [
   {
     key: 'general',
-    label: 'Général',
-    text: 'Une question, une idée',
+    label: t('Général'),
+    text: t('Une question, une idée'),
     icon: (
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
@@ -18,8 +19,8 @@ const kinds: { key: TicketKind; label: string; text: string; icon: ReactNode }[]
   },
   {
     key: 'app',
-    label: 'Une app',
-    text: 'Elle plante, ne répond pas…',
+    label: t('Une app'),
+    text: t('Elle plante, ne répond pas…'),
     icon: (
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="3" y="3" width="7" height="7" rx="2" />
@@ -31,8 +32,8 @@ const kinds: { key: TicketKind; label: string; text: string; icon: ReactNode }[]
   },
   {
     key: 'infra',
-    label: 'Infra',
-    text: 'Un node, le réseau, le DNS',
+    label: t('Infra'),
+    text: t('Un node, le réseau, le DNS'),
     icon: (
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="3" y="4" width="18" height="7" rx="2" />
@@ -43,7 +44,7 @@ const kinds: { key: TicketKind; label: string; text: string; icon: ReactNode }[]
   },
 ]
 
-const kindOf = (k: TicketKind) => kinds.find((x) => x.key === k)!
+const kindOf = (k: TicketKind) => kinds().find((x) => x.key === k)!
 
 type Filter = 'open' | 'review' | 'closed' | 'all'
 
@@ -89,8 +90,8 @@ export default function Support({ me, admin, route, go }: { me: User; admin: boo
     ...binds.map((r): Entry => ({
       key: `b${r.id}`,
       href: `#/support/bind/${r.id}`,
-      title: r.config.stack?.name ?? r.config.name ?? 'Accès à des dossiers',
-      sub: `Accès aux dossiers · ${bindStatusLabels[r.status] ?? r.status} · ${superadmin ? `${r.authorName} · ` : ''}${since(r.createdAt)}`,
+      title: r.config.stack?.name ?? r.config.name ?? t('Accès à des dossiers'),
+      sub: `${t('Accès aux dossiers')} · ${bindStatusLabels[r.status] ?? r.status} · ${superadmin ? `${r.authorName} · ` : ''}${since(r.createdAt)}`,
       status: bindOpen(r) ? 'open' : 'closed',
       review: superadmin && r.status === 'pending',
       flag: superadmin && r.status === 'pending',
@@ -106,23 +107,23 @@ export default function Support({ me, admin, route, go }: { me: User; admin: boo
     <div className="support">
       <aside className="panel support-list">
         <div className="support-list-head">
-          <h1>Support</h1>
+          <h1>{t('Support')}</h1>
           <button type="button" className="btn btn-primary btn-small" onClick={() => setCreating(true)}>
-            + Nouvelle demande
+            + {t('Nouvelle demande')}
           </button>
         </div>
-        <div className="segmented segmented-small" role="tablist" aria-label="Filtrer les demandes">
+        <div className="segmented segmented-small" role="tablist" aria-label={t('Filtrer les demandes')}>
           {filters.map((f) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
-              {{ open: 'Ouvertes', review: 'À examiner', closed: 'Fermées', all: 'Toutes' }[f]} {count(f)}
+              {{ open: t('Ouvertes'), review: t('À examiner'), closed: t('Fermées'), all: t('Toutes') }[f]} {count(f)}
             </button>
           ))}
         </div>
         {error && <p className="error">{error}</p>}
         {tickets && shown.length === 0 && (
-          <p className="muted support-empty">{filter === 'open' ? 'Aucune demande en cours.' : 'Rien ici.'}</p>
+          <p className="muted support-empty">{filter === 'open' ? t('Aucune demande en cours.') : t('Rien ici.')}</p>
         )}
-        <nav className="ticket-list" aria-label="Demandes">
+        <nav className="ticket-list" aria-label={t('Demandes')}>
           {shown.map((e) => {
             const current = e.ticket ? e.ticket.id === selected : e.key === `b${bindSelected}`
             return (
@@ -134,7 +135,7 @@ export default function Support({ me, admin, route, go }: { me: User; admin: boo
                   <strong>{e.title}</strong>
                   <span className="muted">{e.sub}</span>
                 </span>
-                {e.flag && <span className="ticket-flag" title={e.ticket ? (admin ? 'À répondre' : 'Réponse reçue') : 'À examiner'} />}
+                {e.flag && <span className="ticket-flag" title={e.ticket ? (admin ? t('À répondre') : t('Réponse reçue')) : t('À examiner')} />}
               </a>
             )
           })}
@@ -154,14 +155,15 @@ export default function Support({ me, admin, route, go }: { me: User; admin: boo
           />
         ) : (
           <div className="empty-state support-welcome">
-            <strong>Besoin d’aide ?</strong>
+            <strong>{t('Besoin d’aide ?')}</strong>
             <span>
-              Écris aux admins de l’instance : une question, une app qui ne marche pas, un souci de node. Ils répondent ici
-              {admin ? '' : ', et sur ton webhook Discord si tu en as un (Mon profil › Notifications)'}.
-              {' '}Les demandes d’accès à un dossier du node, faites en créant une app, se suivent ici aussi.
+              {admin
+                ? t('Écris aux admins de l’instance : une question, une app qui ne marche pas, un souci de node. Ils répondent ici.')
+                : t('Écris aux admins de l’instance : une question, une app qui ne marche pas, un souci de node. Ils répondent ici, et sur ton webhook Discord si tu en as un (Mon profil › Notifications).')}
+              {' '}{t('Les demandes d’accès à un dossier du node, faites en créant une app, se suivent ici aussi.')}
             </span>
             <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-              Nouvelle demande
+              {t('Nouvelle demande')}
             </button>
           </div>
         )}
@@ -215,7 +217,7 @@ function Thread({ id, me, admin, onChange }: { id: number; me: User; admin: bool
     if (await run(() => api.replyTicket(id, reply))) setReply('')
   }
 
-  if (!ticket) return error ? <p className="error">{error}</p> : <div className="empty-state">Chargement…</div>
+  if (!ticket) return error ? <p className="error">{error}</p> : <div className="empty-state">{t('Chargement…')}</div>
   const k = kindOf(ticket.kind)
   const closed = ticket.status === 'closed'
 
@@ -235,12 +237,12 @@ function Thread({ id, me, admin, onChange }: { id: number; me: User; admin: bool
                 {ticket.appId ? <a href={`#/apps/${ticket.appId}`}>{ticket.appName}</a> : ticket.appName}
               </>
             )}
-            {admin && ` · par ${ticket.authorName}`} · ouverte {since(ticket.createdAt)}
+            {admin && ` · ${t('par {name}', { name: ticket.authorName })}`} · {t('ouverte {since}', { since: since(ticket.createdAt) })}
           </span>
         </div>
-        <span className={`badge ${closed ? '' : 'badge-accent'}`}>{closed ? 'Fermée' : 'Ouverte'}</span>
+        <span className={`badge ${closed ? '' : 'badge-accent'}`}>{closed ? t('Fermée') : t('Ouverte')}</span>
         <button type="button" className="btn btn-small" disabled={busy} onClick={() => run(() => api.setTicketStatus(id, closed ? 'open' : 'closed'))}>
-          {closed ? 'Rouvrir' : 'Fermer'}
+          {closed ? t('Rouvrir') : t('Fermer')}
         </button>
       </header>
 
@@ -252,9 +254,9 @@ function Thread({ id, me, admin, onChange }: { id: number; me: User; admin: bool
               <Avatar url={m.avatarUrl} name={m.authorName} size={32} />
               <div className="bubble">
                 <span className="bubble-head">
-                  <strong>{mine ? 'Toi' : m.authorName}</strong>
-                  {m.staff && <span className="staff-tag">admin</span>}
-                  <span className="muted">{new Date(m.createdAt * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                  <strong>{mine ? t('Toi') : m.authorName}</strong>
+                  {m.staff && <span className="staff-tag">{t('admin')}</span>}
+                  <span className="muted">{formatDateTime(m.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                 </span>
                 <p>{m.body}</p>
               </div>
@@ -267,7 +269,7 @@ function Thread({ id, me, admin, onChange }: { id: number; me: User; admin: bool
         <textarea
           value={reply}
           onChange={(e) => setReply(e.target.value)}
-          placeholder={closed ? 'Écrire rouvre la demande…' : 'Ta réponse…'}
+          placeholder={closed ? t('Écrire rouvre la demande…') : t('Ta réponse…')}
           rows={3}
           maxLength={5000}
           onKeyDown={(e) => {
@@ -275,9 +277,9 @@ function Thread({ id, me, admin, onChange }: { id: number; me: User; admin: bool
           }}
         />
         <div className="reply-foot">
-          {error ? <p className="error">{error}</p> : <span className="muted">⌘/Ctrl + Entrée pour envoyer</span>}
+          {error ? <p className="error">{error}</p> : <span className="muted">{t('⌘/Ctrl + Entrée pour envoyer')}</span>}
           <button type="submit" className="btn btn-primary" disabled={busy || !reply.trim()}>
-            Envoyer
+            {t('Envoyer')}
           </button>
         </div>
       </form>
@@ -315,23 +317,23 @@ function NewTicket({ onClose, onCreated }: { onClose: () => void; onCreated: (t:
 
   return (
     <Modal
-      title="Nouvelle demande"
-      subtitle="Les admins de l’instance la reçoivent aussi sur Discord."
+      title={t('Nouvelle demande')}
+      subtitle={t('Les admins de l’instance la reçoivent aussi sur Discord.')}
       onClose={onClose}
       onSubmit={submit}
       footer={
         <>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
-            Annuler
+            {t('Annuler')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || (kind === 'app' && !appId)}>
-            {busy ? 'Envoi…' : 'Envoyer'}
+            {busy ? t('Envoi…') : t('Envoyer')}
           </button>
         </>
       }
     >
-      <div className="source-pick source-pick-3" role="radiogroup" aria-label="À propos de">
-        {kinds.map((k) => (
+      <div className="source-pick source-pick-3" role="radiogroup" aria-label={t('À propos de')}>
+        {kinds().map((k) => (
           <button key={k.key} type="button" role="radio" aria-checked={kind === k.key} className={`source-chip ${kind === k.key ? 'on' : ''}`} onClick={() => setKind(k.key)}>
             {k.icon}
             {k.label}
@@ -342,7 +344,7 @@ function NewTicket({ onClose, onCreated }: { onClose: () => void; onCreated: (t:
       {kind === 'app' &&
         (apps.length ? (
           <label className="field">
-            <span>App</span>
+            <span>{t('App')}</span>
             <select value={appId} onChange={(e) => setAppId(Number(e.target.value))}>
               {apps.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -352,15 +354,15 @@ function NewTicket({ onClose, onCreated }: { onClose: () => void; onCreated: (t:
             </select>
           </label>
         ) : (
-          <p className="muted">Tu n’as pas encore d’app : choisis « Général ».</p>
+          <p className="muted">{t('Tu n’as pas encore d’app : choisis « Général ».')}</p>
         ))}
       <label className="field">
-        <span>Sujet</span>
-        <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Mon app répond 502" minLength={3} maxLength={120} required autoFocus />
+        <span>{t('Sujet')}</span>
+        <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={t('Mon app répond 502')} minLength={3} maxLength={120} required autoFocus />
       </label>
       <label className="field">
-        <span>Message</span>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={6} maxLength={5000} placeholder="Ce que tu as fait, ce que tu vois, ce que tu attendais." required />
+        <span>{t('Message')}</span>
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={6} maxLength={5000} placeholder={t('Ce que tu as fait, ce que tu vois, ce que tu attendais.')} required />
       </label>
       {error && <p className="error">{error}</p>}
     </Modal>
