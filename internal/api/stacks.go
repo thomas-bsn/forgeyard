@@ -772,7 +772,7 @@ func (s *Server) handleValidateStack(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	st, msg, errs := in.parse(creating)
-	out := stackPreview{Services: []stackPreviewService{}, Volumes: []string{}, Binds: []stackPreviewBind{}, Errors: trErrors(langOf(w), errs), Error: tr(langOf(w), msg)}
+	out := stackPreview{Services: []stackPreviewService{}, Volumes: []string{}, Binds: []stackPreviewBind{}, Errors: trErrors(requestLang(r), errs), Error: tr(requestLang(r), msg)}
 	if out.Errors == nil {
 		out.Errors = compose.Errors{}
 	}
@@ -829,13 +829,13 @@ func (s *Server) handleAdaptStackPorts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(in.Compose) > maxComposeBytes {
-		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: tr(langOf(w), "docker-compose.yml trop long : 128 Ko au maximum")})
+		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: tr(requestLang(r), "docker-compose.yml trop long : 128 Ko au maximum")})
 		return
 	}
 	if !in.Apply {
 		candidates, err := compose.AnalyzePorts([]byte(in.Compose))
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: tr(langOf(w), "Compose invalide : "+err.Error())})
+			writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: tr(requestLang(r), "Compose invalide : "+err.Error())})
 			return
 		}
 		writeJSON(w, http.StatusOK, adaptStackPortsOutput{Candidates: candidates})
@@ -843,7 +843,7 @@ func (s *Server) handleAdaptStackPorts(w http.ResponseWriter, r *http.Request) {
 	}
 	adapted, candidates, err := compose.AdaptPorts([]byte(in.Compose), in.ExposeService, in.ExposePort)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Candidates: candidates, Error: tr(langOf(w), err.Error())})
+		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Candidates: candidates, Error: tr(requestLang(r), err.Error())})
 		return
 	}
 	writeJSON(w, http.StatusOK, adaptStackPortsOutput{Compose: adapted, Candidates: candidates})

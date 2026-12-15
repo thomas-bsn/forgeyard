@@ -63,7 +63,7 @@ func (s *Server) handleImagePorts(w http.ResponseWriter, r *http.Request) {
 	if ports == nil {
 		ports = []int{}
 	}
-	resp := imagePortsResponse{Ports: ports, Volumes: cached.volumes, Hub: hubPage(image), Error: tr(langOf(w), cached.err)}
+	resp := imagePortsResponse{Ports: ports, Volumes: cached.volumes, Hub: hubPage(image), Error: tr(requestLang(r), cached.err)}
 	switch {
 	case len(resp.Volumes) > 0:
 		resp.VolumesFrom = "image"

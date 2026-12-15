@@ -5,7 +5,7 @@ import { ImageCropper } from './Cropper'
 import { ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
 import { AppNetworkTab } from './Network'
 import Access, { RoleBadge } from './Access'
-import { formatDateTime, formatNumber, formatTime, t } from './i18n'
+import { formatDateTime, formatNumber, formatTime, lang, t } from './i18n'
 // xterm.js is large: it loads only when a terminal opens.
 const Terminal = lazy(() => import('./Terminal'))
 
@@ -2238,7 +2238,7 @@ export function Logs({ url }: { url: string }) {
 
     const connect = () => {
       // Each connection replays the last lines, so the view restarts from them instead of duplicating.
-      source = new EventSource(`${url}?tail=300`)
+      source = new EventSource(`${url}?tail=300&lang=${lang()}`)
       let fresh = true
       source.onopen = () => setConnected(true)
       source.onmessage = (e) => {

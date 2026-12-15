@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import en from './i18n/en/index.ts'
+import core from './i18n/en/core.ts'
+import apps from './i18n/en/apps.ts'
+import admin from './i18n/en/admin.ts'
 import { t, setLang, formatBytes } from './i18n.ts'
 
 const src = new URL('.', import.meta.url).pathname
@@ -35,6 +38,22 @@ test('no English entry is empty and placeholders match their French key', () => 
     assert.ok(english.trim(), `empty translation for "${fr}"`)
     assert.deepEqual(placeholders(english), placeholders(fr), `placeholders differ for "${fr}"`)
   }
+})
+
+test('a key found in several dictionary files has the same English in each', () => {
+  // index.ts spreads the files: a later one would silently override a different English.
+  const files = { core, apps, admin }
+  const differ = []
+  for (const [name, dict] of Object.entries(files)) {
+    for (const [fr, english] of Object.entries(dict)) {
+      for (const [other, otherDict] of Object.entries(files)) {
+        if (other > name && fr in otherDict && otherDict[fr] !== english) {
+          differ.push(`${fr}: ${name} "${english}" / ${other} "${otherDict[fr]}"`)
+        }
+      }
+    }
+  }
+  assert.deepEqual(differ, [])
 })
 
 test('t() translates into English and fills placeholders, French stays the source', () => {

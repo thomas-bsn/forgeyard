@@ -122,6 +122,10 @@ func serverMessages(t *testing.T) []serverMessage {
 						}
 					case "terminalExit":
 						add(n, n.Args[len(n.Args)-1], false)
+					case "line": // the end of an agent's log stream (agent/run.go)
+						if len(n.Args) == 3 {
+							add(n, n.Args[0], true)
+						}
 					case "New", "Errorf", "errGpu":
 						if len(n.Args) > 0 && (full == "errors.New" || full == "fmt.Errorf" || full == "errGpu") {
 							add(n, n.Args[0], true)

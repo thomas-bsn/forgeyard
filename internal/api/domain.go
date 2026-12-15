@@ -294,7 +294,7 @@ func (s *Server) handlePutDomainSettings(w http.ResponseWriter, r *http.Request)
 	}
 	if err := s.syncApps(ctx); err != nil {
 		s.logger.Warn("updating apps after a domain change failed", "err", err)
-		d.Warning = tr(langOf(w), err.Error())
+		d.Warning = tr(requestLang(r), err.Error())
 	}
 	writeJSON(w, http.StatusOK, d)
 }
@@ -325,28 +325,28 @@ func (s *Server) handleCheckDomain(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err != nil:
 			writeJSON(w, http.StatusOK, domainCheckResponse{Name: name,
-				Message: tr(langOf(w), "aucune réponse DNS : l'enregistrement *."+c.Domain+" n'existe pas encore ou ne s'est pas propagé")})
+				Message: tr(requestLang(r), "aucune réponse DNS : l'enregistrement *."+c.Domain+" n'existe pas encore ou ne s'est pas propagé")})
 		case !slices.Contains(ips, c.PublicIP):
 			writeJSON(w, http.StatusOK, domainCheckResponse{Name: name, Resolved: ips,
-				Message: tr(langOf(w), "le wildcard répond, mais pas avec l'IP "+c.PublicIP)})
+				Message: tr(requestLang(r), "le wildcard répond, mais pas avec l'IP "+c.PublicIP)})
 		default:
 			writeJSON(w, http.StatusOK, domainCheckResponse{OK: true, Name: name, Resolved: ips,
-				Message: tr(langOf(w), "le wildcard pointe bien vers "+c.PublicIP)})
+				Message: tr(requestLang(r), "le wildcard pointe bien vers "+c.PublicIP)})
 		}
 	case "provider":
 		kind, _ := dns.Lookup(c.Provider)
 		provider, err := s.newDNSProvider(c.Provider, c.Creds)
 		if err != nil {
-			writeJSON(w, http.StatusOK, domainCheckResponse{Message: tr(langOf(w), err.Error())})
+			writeJSON(w, http.StatusOK, domainCheckResponse{Message: tr(requestLang(r), err.Error())})
 			return
 		}
 		zone, err := dns.FindZone(ctx, provider, c.Domain)
 		if err != nil {
-			writeJSON(w, http.StatusOK, domainCheckResponse{Message: tr(langOf(w), kind.Label+" : "+err.Error())})
+			writeJSON(w, http.StatusOK, domainCheckResponse{Message: tr(requestLang(r), kind.Label+" : "+err.Error())})
 			return
 		}
 		writeJSON(w, http.StatusOK, domainCheckResponse{OK: true,
-			Message: tr(langOf(w), kind.Label+" : identifiants valides, zone "+strings.TrimSuffix(zone, ".")+" accessible")})
+			Message: tr(requestLang(r), kind.Label+" : identifiants valides, zone "+strings.TrimSuffix(zone, ".")+" accessible")})
 	default:
 		writeError(w, http.StatusBadRequest, "aucun domaine configuré")
 	}

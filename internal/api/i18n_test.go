@@ -3,9 +3,12 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/thomas-bsn/forgeyard/internal/agentpb"
 )
 
 func TestTranslateMessages(t *testing.T) {
@@ -63,6 +66,23 @@ func TestDomainStepWordsSurviveTranslation(t *testing.T) {
 		// "porte" (has a name) only matches by accident.
 		if domainWords.MatchString(strings.ReplaceAll(fr, "porte", "")) && !domainWords.MatchString(en) {
 			t.Errorf("%q → %q loses the word that sends the wizard back to the domain step", fr, en)
+		}
+	}
+}
+
+// The browser's EventSource sends no header: the end of a log stream follows ?lang=.
+func TestLogStreamEndFollowsLang(t *testing.T) {
+	for lang, want := range map[string]string{
+		"en": "No container for this app: it has not started yet.",
+		"fr": "Aucun conteneur pour cette app : elle n'a pas encore démarré.",
+	} {
+		lines := make(chan *agentpb.LogLine, 2)
+		lines <- &agentpb.LogLine{Text: "Aucun conteneur pour cette app : elle n'a pas encore démarré.", Stderr: true, End: true}
+		close(lines)
+		w := httptest.NewRecorder()
+		(&Server{}).streamLogs(w, httptest.NewRequest("GET", "/api/apps/1/logs?tail=300&lang="+lang, nil), lines, nil)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("lang=%s: %s, want %q", lang, w.Body.String(), want)
 		}
 	}
 }

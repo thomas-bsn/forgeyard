@@ -39,7 +39,8 @@ func withLang(next http.Handler) http.Handler {
 	})
 }
 
-// langOf is the language withLang recorded for the response.
+// langOf is the language withLang recorded for the response, for writers that have no request (writeError);
+// handlers use requestLang(r).
 func langOf(w http.ResponseWriter) string {
 	if w.Header().Get("Content-Language") == "fr" {
 		return "fr"
