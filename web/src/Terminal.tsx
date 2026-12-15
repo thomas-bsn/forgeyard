@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
+import { t } from './i18n'
 
 /**
  * A shell in a container, through the server's WebSocket: keystrokes go as binary messages, the terminal's
@@ -44,8 +45,8 @@ export default function Terminal({ path }: { path: string }) {
           // 126 and 127: the shell could not run, usually because the image has none.
           setEnded(
             msg.code === 126 || msg.code === 127
-              ? 'Cette image n’a pas de shell : c’est une image minimale (distroless ou scratch), qui ne contient que son programme. On ne peut pas y ouvrir de terminal ; les logs restent disponibles.'
-              : msg.error || `Le shell s’est terminé (code ${msg.code ?? 0}).`,
+              ? t('Cette image n’a pas de shell : c’est une image minimale (distroless ou scratch), qui ne contient que son programme. On ne peut pas y ouvrir de terminal ; les logs restent disponibles.')
+              : msg.error || t('Le shell s’est terminé (code {code}).', { code: msg.code ?? 0 }),
           )
           if (msg.code === 126 || msg.code === 127) term.reset()
         }
@@ -79,12 +80,12 @@ export default function Terminal({ path }: { path: string }) {
       <div className="logs-head">
         <span className="live-status">
           <span className={`dot ${status === 'open' ? 'dot-up' : status === 'connecting' ? 'dot-warn' : ''}`} />
-          {status === 'open' ? 'Connecté' : status === 'connecting' ? 'Connexion…' : 'Déconnecté'}
+          {status === 'open' ? t('Connecté') : status === 'connecting' ? t('Connexion…') : t('Déconnecté')}
         </span>
         <span className="spacer" />
         {status === 'closed' && (
           <button type="button" className="btn btn-small" onClick={() => setAttempt((n) => n + 1)}>
-            Nouveau terminal
+            {t('Nouveau terminal')}
           </button>
         )}
       </div>

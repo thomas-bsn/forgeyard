@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Logo, Modal } from './ui'
+import { t } from './i18n'
 
 /**
  * Lets the user frame an image before it is uploaded: drag to move it, zoom with the slider or the wheel,
@@ -40,7 +41,7 @@ export function ImageCropper({
     const url = URL.createObjectURL(file)
     const i = new Image()
     i.onload = () => setImg(i)
-    i.onerror = () => setError('Image illisible.')
+    i.onerror = () => setError(t('Image illisible.'))
     i.src = url
     return () => URL.revokeObjectURL(url)
   }, [file])
@@ -129,16 +130,16 @@ export function ImageCropper({
   return (
     <Modal
       title={title}
-      subtitle="Faites glisser l’image pour la placer, zoomez avec le curseur."
+      subtitle={t('Faites glisser l’image pour la placer, zoomez avec le curseur.')}
       onClose={onCancel}
       wide={!round}
       footer={
         <>
           <button type="button" className="btn" onClick={onCancel} disabled={busy}>
-            Annuler
+            {t('Annuler')}
           </button>
           <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !img}>
-            {busy ? 'Enregistrement…' : 'Enregistrer'}
+            {busy ? t('Enregistrement…') : t('Enregistrer')}
           </button>
         </>
       }
@@ -150,7 +151,7 @@ export function ImageCropper({
             style={{ width: frameW, height: frameH }}
             tabIndex={0}
             role="application"
-            aria-label="Zone de cadrage : flèches pour déplacer, + et - pour zoomer"
+            aria-label={t('Zone de cadrage : flèches pour déplacer, + et - pour zoomer')}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={() => (drag.current = null)}
@@ -168,7 +169,7 @@ export function ImageCropper({
         )}
       </div>
       <label className="cropper-zoom">
-        <span>Zoom</span>
+        <span>{t('Zoom')}</span>
         <input type="range" min={1} max={4} step={0.01} value={zoom} onChange={(e) => setZoomAround(Number(e.target.value))} disabled={!img} />
       </label>
       {error && <p className="error">{error}</p>}
@@ -187,14 +188,14 @@ export function IconPicker({ current, busy, onPick }: { current?: string; busy?:
     <div className="icon-picker">
       <Logo size={56} src={current} />
       <div className="icon-picker-text">
-        <span className="muted">{current ? 'Votre icône, aussi utilisée dans l’onglet du navigateur.' : 'L’icône de Forgeyard, en attendant la vôtre.'}</span>
+        <span className="muted">{current ? t('Votre icône, aussi utilisée dans l’onglet du navigateur.') : t('L’icône de Forgeyard, en attendant la vôtre.')}</span>
         <span className="row-actions">
           <button type="button" className="btn btn-small" disabled={busy} onClick={() => file.current?.click()}>
-            {current ? 'Changer' : 'Choisir une icône'}
+            {current ? t('Changer') : t('Choisir une icône')}
           </button>
           {current && (
             <button type="button" className="btn btn-small" disabled={busy} onClick={() => onPick('')}>
-              Reprendre celle de Forgeyard
+              {t('Reprendre celle de Forgeyard')}
             </button>
           )}
         </span>
@@ -213,7 +214,7 @@ export function IconPicker({ current, busy, onPick }: { current?: string; busy?:
       {cropping && (
         <ImageCropper
           file={cropping}
-          title="Cadrer l’icône"
+          title={t('Cadrer l’icône')}
           outWidth={256}
           outHeight={256}
           png

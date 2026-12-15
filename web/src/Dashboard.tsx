@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Instance, type User } from './api'
 import { Avatar, Logo, useRoute, useThemePreference } from './ui'
+import { lang, setLang, t } from './i18n'
 import Settings from './Settings'
 import Nodes from './Nodes'
 import VisibleNodes from './VisibleNodes'
@@ -10,11 +11,11 @@ import Profile from './Profile'
 import Support from './Support'
 import { MemberGrid, MemberPage } from './Members'
 
-const roleLabels: Record<User['role'], string> = {
-  superadmin: 'superadmin',
-  admin: 'admin',
-  user: 'utilisateur',
-}
+const roleLabels = (): Record<User['role'], string> => ({
+  superadmin: t('superadmin'),
+  admin: t('admin'),
+  user: t('utilisateur'),
+})
 
 const DOCS_URL = 'https://github.com/thomas-bsn/forgeyard/tree/main/docs'
 
@@ -71,7 +72,7 @@ export default function Dashboard({
       : null
     load?.then((name) => setCrumb({ key, name }), () => {})
   }, [route[0], route[1]])
-  const crumbName = route[0] === 'support' && route[1] === 'bind' ? 'Accès aux dossiers' : route[1] ? (crumb?.key === `${route[0]}/${route[1]}` ? crumb.name : /^\d+$/.test(route[1]) ? null : route[1]) : null
+  const crumbName = route[0] === 'support' && route[1] === 'bind' ? t('Accès aux dossiers') : route[1] ? (crumb?.key === `${route[0]}/${route[1]}` ? crumb.name : /^\d+$/.test(route[1]) ? null : route[1]) : null
 
   async function logout() {
     await api.logout()
@@ -81,7 +82,7 @@ export default function Dashboard({
   // An app, a project or an external container opens under Apps, a member's profile under Members.
   const aliases: Record<string, string> = { containers: 'apps', projects: 'apps', stacks: 'apps', users: 'members', u: 'members' }
   const page = aliases[route[0]] ?? route[0] ?? 'apps'
-  const pageLabels: Record<string, string> = { apps: 'Apps', nodes: 'Nodes', members: 'Membres', support: 'Support', settings: 'Réglages', profile: 'Mon profil' }
+  const pageLabels: Record<string, string> = { apps: t('Apps'), nodes: t('Nodes'), members: t('Membres'), support: t('Support'), settings: t('Réglages'), profile: t('Mon profil') }
   const tab = (value: string, label: string, count?: number) => (
     <a href={`#/${value}`} className={`chip ${page === value ? 'on' : ''}`} aria-current={page === value ? 'page' : undefined}>
       {label}
@@ -96,18 +97,18 @@ export default function Dashboard({
           <Logo size={32} src={instance.iconUrl} />
           <span className="brand-name">{instance.name}</span>
         </a>
-        <nav className="tabs" aria-label="Sections">
-          {tab('apps', 'Apps')}
-          {tab('nodes', 'Nodes')}
-          {tab('members', 'Membres', admin ? pending : 0)}
-          {tab('support', 'Support', support)}
+        <nav className="tabs" aria-label={t('Sections')}>
+          {tab('apps', t('Apps'))}
+          {tab('nodes', t('Nodes'))}
+          {tab('members', t('Membres'), admin ? pending : 0)}
+          {tab('support', t('Support'), support)}
         </nav>
         <span className="spacer" />
         <UserMenu user={user} admin={admin} pending={pending} onLogout={logout} />
       </header>
 
       <div className="dashboard-content">
-        <div className="workspace-breadcrumb"><a href="#/apps">Forgeyard</a><span aria-hidden="true">›</span><a href={`#/${page}`}>{pageLabels[page] ?? 'Apps'}</a>{crumbName && <><span aria-hidden="true">›</span><span>{crumbName}</span></>}</div>
+        <div className="workspace-breadcrumb"><a href="#/apps">Forgeyard</a><span aria-hidden="true">›</span><a href={`#/${page}`}>{pageLabels[page] ?? t('Apps')}</a>{crumbName && <><span aria-hidden="true">›</span><span>{crumbName}</span></>}</div>
         {page === 'apps' && <Apps admin={admin} superadmin={user.role === 'superadmin'} userId={user.id} route={route.length ? route : ['apps']} go={go} />}
         {page === 'nodes' && (admin ? <Nodes localSupported={instance.localNodeSupported} /> : <VisibleNodes />)}
         {route[0] === 'u' && route[1] ? (
@@ -149,7 +150,7 @@ function UserMenu({ user, admin, pending, onLogout }: { user: User; admin: boole
 
   return (
     <div className="user-menu" ref={box}>
-      <button type="button" className="user-button" aria-haspopup="menu" aria-expanded={open} aria-label={`Menu du profil de ${user.displayName}`} onClick={() => setOpen(!open)}>
+      <button type="button" className="user-button" aria-haspopup="menu" aria-expanded={open} aria-label={t('Menu du profil de {name}', { name: user.displayName })} onClick={() => setOpen(!open)}>
         <Avatar url={user.avatarUrl} name={user.displayName} size={36} />
         <span className="user-name">{user.displayName}</span>
         <svg className="user-chevron" width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -162,28 +163,28 @@ function UserMenu({ user, admin, pending, onLogout }: { user: User; admin: boole
             <div>
               <strong>{user.displayName}</strong>
               <span className="muted">
-                {roleLabels[user.role]} · {user.method === 'discord' ? 'Discord' : 'identifiant'}
+                {roleLabels()[user.role]} · {user.method === 'discord' ? 'Discord' : t('identifiant')}
               </span>
             </div>
           </div>
           <a role="menuitem" href="#/profile" onClick={close}>
-            Mon profil
+            {t('Mon profil')}
           </a>
           {admin && (
             <a role="menuitem" href="#/settings" onClick={close}>
-              Réglages de l’instance
+              {t('Réglages de l’instance')}
             </a>
           )}
           <hr />
-          <div className="menu-theme" role="group" aria-label="Apparence">
-            <span className="menu-theme-label">Apparence</span>
+          <div className="menu-theme" role="group" aria-label={t('Apparence')}>
+            <span className="menu-theme-label">{t('Apparence')}</span>
             <div className="menu-theme-options">
               {([
-                ['system', 'Système'],
-                ['light', 'Clair'],
-                ['dark', 'Sombre'],
+                ['system', t('Système')],
+                ['light', t('Clair')],
+                ['dark', t('Sombre')],
               ] as const).map(([value, label]) => (
-                <button key={value} type="button" role="menuitemradio" aria-label={`Apparence : ${label}`} title={label} aria-checked={theme === value} className={theme === value ? 'selected' : ''} onClick={() => { setTheme(value); close() }}>
+                <button key={value} type="button" role="menuitemradio" aria-label={t('Apparence : {label}', { label })} title={label} aria-checked={theme === value} className={theme === value ? 'selected' : ''} onClick={() => { setTheme(value); close() }}>
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     {value === 'system' ? (
                       <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></>
@@ -197,12 +198,25 @@ function UserMenu({ user, admin, pending, onLogout }: { user: User; admin: boole
               ))}
             </div>
           </div>
+          <div className="menu-theme" role="group" aria-label={t('Langue')}>
+            <span className="menu-theme-label">{t('Langue')}</span>
+            <div className="menu-theme-options">
+              {([
+                ['en', 'English'],
+                ['fr', 'Français'],
+              ] as const).map(([value, label]) => (
+                <button key={value} type="button" role="menuitemradio" lang={value} aria-label={label} title={label} aria-checked={lang() === value} className={lang() === value ? 'selected' : ''} onClick={() => { close(); setLang(value) }}>
+                  {value.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
           <a role="menuitem" href={DOCS_URL} target="_blank" rel="noopener noreferrer" onClick={close}>
-            Documentation
+            {t('Documentation')}
           </a>
           <hr />
           <button type="button" role="menuitem" className="menu-danger" onClick={onLogout}>
-            Déconnexion
+            {t('Déconnexion')}
           </button>
         </div>
       )}
