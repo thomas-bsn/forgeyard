@@ -356,6 +356,7 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 	default:
 		out.Cleaned = true
 	}
+	out.Detail = tr(requestLang(r), out.Detail)
 	if err := s.store.DeleteNode(r.Context(), node.ID); err != nil {
 		s.internalError(w, r, err)
 		return
@@ -694,5 +695,6 @@ func (s *Server) handleCheckNode(w http.ResponseWriter, r *http.Request) {
 			out.Reach = "ok"
 		}
 	}
+	out.ReachDetail = tr(requestLang(r), out.ReachDetail)
 	writeJSON(w, http.StatusOK, out)
 }

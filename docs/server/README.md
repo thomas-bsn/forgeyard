@@ -55,6 +55,7 @@ Pas de microservices : un binaire est plus simple à installer et à mettre à j
 | `make run` | Construit et lance le server sur :8080 |
 | `make dev-web` | Interface avec rechargement à chaud (Vite), à côté de `go run ./cmd/server` |
 | `make test` | Tests Go |
+| `cd web && npm test` | Tests de l'interface (traductions, `composeBind`) |
 | `make generate` | Régénère le code gRPC (buf) et les requêtes (sqlc) |
 
 - [Routes de l'API](api.md)
@@ -64,12 +65,12 @@ Pas de microservices : un binaire est plus simple à installer et à mettre à j
 `.github/workflows/ci.yml`, à chaque push et pull request :
 
 ```
-go (vet + tests -race) ─┐
-web (types + build)     ├─► images amd64/arm64 (publiées sur main et les tags vX.Y.Z)
-code généré à jour      ┘
+go (vet + tests -race)      ─┐
+web (tests + types + build) ├─► images amd64/arm64 (publiées sur main et les tags vX.Y.Z)
+code généré à jour          ┘
 ```
 
 - **go** : `go vet ./...` et `go test -race ./...`.
-- **web** : `npm ci` puis `npm run build`, qui vérifie les types (`tsc -b`) avant de construire.
+- **web** : `npm ci`, `npm test` (chaque texte passé à `t()` a sa traduction anglaise, entre autres) puis `npm run build`, qui vérifie les types (`tsc -b`) avant de construire.
 - **generated** : relance `make generate` et échoue si `internal/agentpb` ou `internal/store/db` changent : après avoir modifié `proto/` ou les requêtes SQL, il faut commiter le code régénéré.
 - Les images ne sont construites que si les trois passent ; une pull request les construit sans les publier.

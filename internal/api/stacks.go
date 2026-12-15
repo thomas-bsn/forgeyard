@@ -261,7 +261,8 @@ func (in *stackInput) parse(creating bool) (*compose.Stack, string, compose.Erro
 }
 
 func writeStackErrors(w http.ResponseWriter, errs compose.Errors) {
-	writeJSON(w, http.StatusBadRequest, stackErrors{Error: "docker-compose.yml non pris en charge : " + strconv.Itoa(len(errs)) + " problème(s)", Errors: errs})
+	lang := langOf(w)
+	writeJSON(w, http.StatusBadRequest, stackErrors{Error: tr(lang, "docker-compose.yml non pris en charge : "+strconv.Itoa(len(errs))+" problème(s)"), Errors: trErrors(lang, errs)})
 }
 
 func (s *Server) sealStackEnv(env map[string]string) (string, error) {
@@ -771,7 +772,7 @@ func (s *Server) handleValidateStack(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	st, msg, errs := in.parse(creating)
-	out := stackPreview{Services: []stackPreviewService{}, Volumes: []string{}, Binds: []stackPreviewBind{}, Errors: errs, Error: msg}
+	out := stackPreview{Services: []stackPreviewService{}, Volumes: []string{}, Binds: []stackPreviewBind{}, Errors: trErrors(requestLang(r), errs), Error: tr(requestLang(r), msg)}
 	if out.Errors == nil {
 		out.Errors = compose.Errors{}
 	}
@@ -828,13 +829,13 @@ func (s *Server) handleAdaptStackPorts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(in.Compose) > maxComposeBytes {
-		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: "docker-compose.yml trop long : 128 Ko au maximum"})
+		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: tr(requestLang(r), "docker-compose.yml trop long : 128 Ko au maximum")})
 		return
 	}
 	if !in.Apply {
 		candidates, err := compose.AnalyzePorts([]byte(in.Compose))
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: "Compose invalide : " + err.Error()})
+			writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Error: tr(requestLang(r), "Compose invalide : "+err.Error())})
 			return
 		}
 		writeJSON(w, http.StatusOK, adaptStackPortsOutput{Candidates: candidates})
@@ -842,7 +843,7 @@ func (s *Server) handleAdaptStackPorts(w http.ResponseWriter, r *http.Request) {
 	}
 	adapted, candidates, err := compose.AdaptPorts([]byte(in.Compose), in.ExposeService, in.ExposePort)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Candidates: candidates, Error: err.Error()})
+		writeJSON(w, http.StatusBadRequest, adaptStackPortsOutput{Candidates: candidates, Error: tr(requestLang(r), err.Error())})
 		return
 	}
 	writeJSON(w, http.StatusOK, adaptStackPortsOutput{Compose: adapted, Candidates: candidates})

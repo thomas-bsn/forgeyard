@@ -25,7 +25,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, errorResponse{Error: msg})
+	writeJSON(w, status, errorResponse{Error: tr(langOf(w), msg)})
 }
 
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {

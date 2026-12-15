@@ -1,8 +1,9 @@
 import { isMap, isScalar, isSeq, parseDocument } from 'yaml'
+import { t } from './i18n.ts'
 
 function document(compose: string) {
   const doc = parseDocument(compose)
-  if (doc.errors.length) throw new Error('Corrigez la syntaxe du Compose avant de modifier les montages.')
+  if (doc.errors.length) throw new Error(t('Corrigez la syntaxe du Compose avant de modifier les montages.'))
   return doc
 }
 
@@ -55,7 +56,7 @@ export function addBindToCompose(compose: string, service: string, source: strin
 export function changeComposeBind(compose: string, bind: ComposeBind, readOnly: boolean | null): string {
   const doc = document(compose)
   const volumes = doc.getIn(['services', bind.service, 'volumes'], true)
-  if (!isSeq(volumes)) throw new Error('Montage introuvable.')
+  if (!isSeq(volumes)) throw new Error(t('Montage introuvable.'))
   const item = volumes.items[bind.index]
   if (readOnly === null) volumes.items.splice(bind.index, 1)
   else if (isMap(item)) item.set('read_only', readOnly)
@@ -63,6 +64,6 @@ export function changeComposeBind(compose: string, bind: ComposeBind, readOnly: 
     const [source, target, options = ''] = item.value.split(':')
     const kept = options.split(',').filter(option => option && option !== 'ro' && option !== 'rw')
     item.value = `${source}:${target}:${[readOnly ? 'ro' : 'rw', ...kept].join(',')}`
-  } else throw new Error('Ce montage doit être modifié dans le Compose.')
+  } else throw new Error(t('Ce montage doit être modifié dans le Compose.'))
   return doc.toString()
 }

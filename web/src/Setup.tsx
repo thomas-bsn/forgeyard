@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError, errorMessage, type DNSProviderKind, type DomainChoice, type IngressChoice, type Instance } from './api'
 import { DiscordAppSteps, DiscordIcon, Logo, ProxySnippet, ThemeToggle } from './ui'
 import { IconPicker } from './Cropper'
+import { t } from './i18n'
 
-const steps = ['Token', 'Instance', 'Domaine', 'Méthode', 'Compte admin'] as const
+const steps = () => [t('Token'), t('Instance'), t('Domaine'), t('Méthode'), t('Compte admin')]
 const DOMAIN_STEP = 2
 const CALLBACK_PATH = '/api/auth/discord/callback'
 type Method = 'discord' | 'password'
@@ -36,14 +37,14 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
   const otherOrigin = cleanUrl !== window.location.origin
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const last = step === steps.length - 1
+  const last = step === steps().length - 1
 
   function next(e: FormEvent) {
     e.preventDefault()
     setError('')
     if (step === 4 && method === 'password') {
-      if (password.length < 12) return setError('Le mot de passe doit faire au moins 12 caractères.')
-      if (password !== confirm) return setError('Les mots de passe ne correspondent pas.')
+      if (password.length < 12) return setError(t('Le mot de passe doit faire au moins 12 caractères.'))
+      if (password !== confirm) return setError(t('Les mots de passe ne correspondent pas.'))
     }
     setStep(step + 1)
     // The local agent checks the ports while the wizard is open: ask again if it had not answered yet.
@@ -74,7 +75,7 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
       // A wrong token is only detected at the end: go back to the step that needs fixing.
       if (err instanceof ApiError && err.status === 403) setStep(0)
       // Domain problems (wrong token, zone not found…) are fixed on the domain step.
-      else if (err instanceof ApiError && err.status === 400 && /domaine|IP|port|fournisseur|zone|token|Cloudflare|OVH|Gandi|Porkbun/i.test(err.message)) setStep(DOMAIN_STEP)
+      else if (err instanceof ApiError && err.status === 400 && /domain|IP|port|fournisseur|provider|zone|token|Cloudflare|OVH|Gandi|Porkbun/i.test(err.message)) setStep(DOMAIN_STEP)
       setBusy(false)
     }
   }
@@ -84,11 +85,11 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
       <div className="auth-column wide">
         <div className="brand">
           <Logo size={34} src={icon || undefined} />
-          Bienvenue sur Forgeyard
+          {t('Bienvenue sur Forgeyard')}
         </div>
 
         <ol className="stepper">
-          {steps.map((label, i) => (
+          {steps().map((label, i) => (
             <li key={label} className={i === step ? 'current' : i < step ? 'done' : ''}>
               <span className="step-num">{i < step ? '✓' : i + 1}</span>
               {label}
@@ -99,9 +100,9 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
         <form className="panel" onSubmit={last ? finish : next}>
           {step === 0 && (
             <>
-              <h2>Token de setup</h2>
+              <h2>{t('Token de setup')}</h2>
               <p className="muted">
-                Pour prouver que vous êtes bien l'installateur, collez le token affiché dans les logs du serveur (
+                {t("Pour prouver que vous êtes bien l'installateur, collez le token affiché dans les logs du serveur")} (
                 <code>docker logs forgeyard</code>).
               </p>
               <label className="field">
@@ -113,26 +114,26 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
 
           {step === 1 && (
             <>
-              <h2>Votre instance</h2>
+              <h2>{t('Votre instance')}</h2>
               <label className="field">
-                <span>Nom de votre PaaS</span>
+                <span>{t('Nom de votre PaaS')}</span>
                 <input value={instanceName} onChange={(e) => setInstanceName(e.target.value)} maxLength={64} required autoFocus />
               </label>
               <div className="field">
-                <span>Icône (facultatif)</span>
+                <span>{t('Icône (facultatif)')}</span>
                 <IconPicker current={icon || undefined} onPick={setIcon} />
               </div>
               <label className="field">
-                <span>Adresse de Forgeyard</span>
-                <input type="url" value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder="https://forgeyard.mondomaine.com" required />
-                <small>L'adresse à laquelle vous et vos utilisateurs ouvrirez Forgeyard. Modifiable plus tard dans Réglages.</small>
+                <span>{t('Adresse de Forgeyard')}</span>
+                <input type="url" value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder={t('https://forgeyard.mondomaine.com')} required />
+                <small>{t("L'adresse à laquelle vous et vos utilisateurs ouvrirez Forgeyard. Modifiable plus tard dans Réglages.")}</small>
               </label>
               {instance.localNodeSupported && (
                 <label className="check">
                   <input type="checkbox" checked={localNode} onChange={(e) => setLocalNode(e.target.checked)} />
                   <span>
-                    <b>Faire tourner les apps sur cette machine</b>
-                    <small>Cette machine devient un node, sans rien à installer. D’autres machines pourront s’ajouter plus tard.</small>
+                    <b>{t('Faire tourner les apps sur cette machine')}</b>
+                    <small>{t('Cette machine devient un node, sans rien à installer. D’autres machines pourront s’ajouter plus tard.')}</small>
                   </span>
                 </label>
               )}
@@ -154,8 +155,8 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
 
           {step === 3 && (
             <>
-              <h2>Comment allez-vous vous connecter ?</h2>
-              <p className="muted">Ce compte sera le superadmin de l'instance. Il garde cette méthode de connexion.</p>
+              <h2>{t('Comment allez-vous vous connecter ?')}</h2>
+              <p className="muted">{t("Ce compte sera le superadmin de l'instance. Il garde cette méthode de connexion.")}</p>
               <div className="auth-options">
                 <button
                   type="button"
@@ -164,7 +165,7 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
                   aria-pressed={method === 'discord'}
                 >
                   <strong>Discord</strong>
-                  <small>Vous et vos utilisateurs vous connectez avec votre compte Discord.</small>
+                  <small>{t('Vous et vos utilisateurs vous connectez avec votre compte Discord.')}</small>
                 </button>
                 <button
                   type="button"
@@ -172,8 +173,8 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
                   onClick={() => setMethod('password')}
                   aria-pressed={method === 'password'}
                 >
-                  <strong>Identifiant et mot de passe</strong>
-                  <small>Discord pourra être activé plus tard pour les autres utilisateurs.</small>
+                  <strong>{t('Identifiant et mot de passe')}</strong>
+                  <small>{t('Discord pourra être activé plus tard pour les autres utilisateurs.')}</small>
                 </button>
               </div>
             </>
@@ -181,26 +182,26 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
 
           {step === 4 && method === 'password' && (
             <>
-              <h2>Compte admin</h2>
+              <h2>{t('Compte admin')}</h2>
               <label className="field">
-                <span>Identifiant</span>
+                <span>{t('Identifiant')}</span>
                 <input
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   pattern="[a-zA-Z0-9_\-]{3,32}"
-                  title="3 à 32 caractères : lettres, chiffres, _ et -"
+                  title={t('3 à 32 caractères : lettres, chiffres, _ et -')}
                   autoComplete="username"
                   required
                   autoFocus
                 />
               </label>
               <label className="field">
-                <span>Mot de passe</span>
+                <span>{t('Mot de passe')}</span>
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
-                <small>12 caractères minimum.</small>
+                <small>{t('12 caractères minimum.')}</small>
               </label>
               <label className="field">
-                <span>Confirmer le mot de passe</span>
+                <span>{t('Confirmer le mot de passe')}</span>
                 <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
               </label>
             </>
@@ -208,12 +209,12 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
 
           {step === 4 && method === 'discord' && (
             <>
-              <h2>Application Discord</h2>
+              <h2>{t('Application Discord')}</h2>
               {otherOrigin && (
                 <div className="banner banner-warn">
                   <span className="dot dot-warn" />
                   <span>
-                    Vous avez choisi l'adresse <b>{cleanUrl}</b> : ouvrez ce wizard depuis cette adresse pour terminer avec Discord.
+                    {t("Vous avez choisi l'adresse")} <b>{cleanUrl}</b> {t(': ouvrez ce wizard depuis cette adresse pour terminer avec Discord.')}
                   </span>
                 </div>
               )}
@@ -225,13 +226,13 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
               <label className="field">
                 <span>Client Secret</span>
                 <input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" required />
-                <small>Il est chiffré avant d'être enregistré et ne sera plus jamais affiché.</small>
+                <small>{t("Il est chiffré avant d'être enregistré et ne sera plus jamais affiché.")}</small>
               </label>
             </>
           )}
 
           {last && method === 'discord' && (
-            <p className="muted">En terminant, vous serez envoyé sur Discord. Le compte avec lequel vous vous connectez deviendra le superadmin.</p>
+            <p className="muted">{t('En terminant, vous serez envoyé sur Discord. Le compte avec lequel vous vous connectez deviendra le superadmin.')}</p>
           )}
 
           {error && <p className="error">{error}</p>}
@@ -241,17 +242,17 @@ export default function Setup({ instance, onDone }: { instance: Instance; onDone
             <span className="spacer" />
             {step > 0 && (
               <button type="button" className="btn" onClick={() => setStep(step - 1)} disabled={busy}>
-                Retour
+                {t('Retour')}
               </button>
             )}
             {last && method === 'discord' ? (
               <button type="submit" className="btn btn-discord" disabled={busy}>
                 <DiscordIcon />
-                {busy ? 'Redirection…' : 'Terminer avec Discord'}
+                {busy ? t('Redirection…') : t('Terminer avec Discord')}
               </button>
             ) : (
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {last ? (busy ? 'Installation…' : 'Terminer') : 'Continuer'}
+                {last ? (busy ? t('Installation…') : t('Terminer')) : t('Continuer')}
               </button>
             )}
           </div>
@@ -283,37 +284,37 @@ function DomainStep({
 }) {
   const kind = providers.find((p) => p.name === domain.provider)
   const set = (patch: Partial<DomainChoice>) => onDomain({ ...domain, ...patch })
-  const host = domain.domain.trim().toLowerCase() || 'mondomaine.com'
+  const host = domain.domain.trim().toLowerCase() || t('mondomaine.com')
   const typed = domain.mode === 'provider' ? domain.domain.trim().toLowerCase() : ''
 
   return (
     <>
-      <h2>Domaine de vos apps</h2>
-      <p className="muted">Chaque app aura son adresse, comme monapp.{host}. Forgeyard crée lui-même son DNS.</p>
+      <h2>{t('Domaine de vos apps')}</h2>
+      <p className="muted">{t('Chaque app aura son adresse, comme monapp.{host}. Forgeyard crée lui-même son DNS.', { host })}</p>
       <div className="auth-options">
         <button type="button" className={`auth-option ${domain.mode === 'provider' ? 'selected' : ''}`} onClick={() => set({ mode: 'provider' })} aria-pressed={domain.mode === 'provider'}>
-          <strong>Mon domaine</strong>
-          <small>Avec un token API de mon fournisseur DNS (recommandé).</small>
+          <strong>{t('Mon domaine')}</strong>
+          <small>{t('Avec un token API de mon fournisseur DNS (recommandé).')}</small>
         </button>
         <button type="button" className={`auth-option ${domain.mode === 'none' ? 'selected' : ''}`} onClick={() => set({ mode: 'none' })} aria-pressed={domain.mode === 'none'}>
-          <strong>Plus tard</strong>
-          <small>Les apps seront joignables par IP et port.</small>
+          <strong>{t('Plus tard')}</strong>
+          <small>{t('Les apps seront joignables par IP et port.')}</small>
         </button>
       </div>
 
       {domain.mode === 'provider' && (
         <>
           <label className="field">
-            <span>Domaine</span>
-            <input value={domain.domain} onChange={(e) => set({ domain: e.target.value })} placeholder="mondomaine.com" required />
+            <span>{t('Domaine')}</span>
+            <input value={domain.domain} onChange={(e) => set({ domain: e.target.value })} placeholder={t('mondomaine.com')} required />
           </label>
           <label className="field">
-            <span>IP publique de ce serveur</span>
+            <span>{t('IP publique de ce serveur')}</span>
             <input value={domain.publicIp} onChange={(e) => set({ publicIp: e.target.value })} placeholder="203.0.113.10" required />
-            <small>Celle vers laquelle pointeront les domaines des apps.</small>
+            <small>{t('Celle vers laquelle pointeront les domaines des apps.')}</small>
           </label>
           <label className="field">
-            <span>Fournisseur DNS</span>
+            <span>{t('Fournisseur DNS')}</span>
             <select value={domain.provider} onChange={(e) => set({ provider: e.target.value, credentials: {} })}>
               {providers.map((p) => (
                 <option key={p.name} value={p.name}>
@@ -321,14 +322,14 @@ function DomainStep({
                 </option>
               ))}
             </select>
-            <small>Là où sont gérés les DNS du domaine, en général là où il a été acheté.</small>
+            <small>{t('Là où sont gérés les DNS du domaine, en général là où il a été acheté.')}</small>
           </label>
           {kind && (
             <>
               <p className="muted">
                 {kind.help}{' '}
                 <a href={kind.docsUrl} target="_blank" rel="noopener noreferrer">
-                  Ouvrir {kind.label}
+                  {t('Ouvrir {name}', { name: kind.label })}
                 </a>
               </p>
               {kind.fields.map((f) => (
@@ -344,7 +345,7 @@ function DomainStep({
                   />
                 </label>
               ))}
-              <small className="muted">Vérifié auprès de {kind.label} à la fin du wizard, puis chiffré.</small>
+              <small className="muted">{t('Vérifié auprès de {name} à la fin du wizard, puis chiffré.', { name: kind.label })}</small>
             </>
           )}
         </>
@@ -352,27 +353,27 @@ function DomainStep({
 
       {localNode && (
         <>
-          <h2>Qui gère les ports 80 et 443 de cette machine ?</h2>
+          <h2>{t('Qui gère les ports 80 et 443 de cette machine ?')}</h2>
           {webPorts === 'busy' && (
-            <p className="muted">Un programme répond déjà sur ces ports (sûrement votre reverse proxy) : les apps passeront derrière lui.</p>
+            <p className="muted">{t('Un programme répond déjà sur ces ports (sûrement votre reverse proxy) : les apps passeront derrière lui.')}</p>
           )}
-          {webPorts === 'free' && <p className="muted">Ces ports sont libres : Forgeyard peut les prendre.</p>}
+          {webPorts === 'free' && <p className="muted">{t('Ces ports sont libres : Forgeyard peut les prendre.')}</p>}
           <div className="auth-options">
             <button type="button" className={`auth-option ${ingress.mode === 'traefik' ? 'selected' : ''}`} onClick={() => onIngress({ ...ingress, mode: 'traefik' })} aria-pressed={ingress.mode === 'traefik'}>
               <strong>Forgeyard</strong>
-              <small>Il prend les ports 80 et 443 et gère le HTTPS. Rien à configurer.</small>
+              <small>{t('Il prend les ports 80 et 443 et gère le HTTPS. Rien à configurer.')}</small>
             </button>
             <button type="button" className={`auth-option ${ingress.mode === 'proxy' ? 'selected' : ''}`} onClick={() => onIngress({ ...ingress, mode: 'proxy' })} aria-pressed={ingress.mode === 'proxy'}>
-              <strong>Mon reverse proxy</strong>
-              <small>Caddy, Nginx… les garde, et envoie les apps à Forgeyard.</small>
+              <strong>{t('Mon reverse proxy')}</strong>
+              <small>{t('Caddy, Nginx… les garde, et envoie les apps à Forgeyard.')}</small>
             </button>
           </div>
           {ingress.mode === 'proxy' && (
             <>
               <label className="field">
-                <span>Port où Forgeyard reçoit les apps</span>
+                <span>{t('Port où Forgeyard reçoit les apps')}</span>
                 <input type="number" min={1} max={65535} value={ingress.httpPort} onChange={(e) => onIngress({ ...ingress, httpPort: Number(e.target.value) })} required />
-                <small>Laissez 8090 sauf s’il est déjà pris.</small>
+                <small>{t('Laissez 8090 sauf s’il est déjà pris.')}</small>
               </label>
               <ProxySnippet domain={typed} port={ingress.httpPort} detectedIp={localIp} />
             </>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api } from './api'
+import { formatBytes, formatDate, t } from './i18n'
 
 /** The instance's icon when it has one, else Forgeyard's: a flame in a hexagon. */
 export function Logo({ size = 32, src }: { size?: number; src?: string }) {
@@ -48,7 +49,7 @@ export function CopyField({ value }: { value: string }) {
       }}
     >
       <code>{value}</code>
-      <span className="muted">{copied ? 'Copié' : 'Copier'}</span>
+      <span className="muted">{copied ? t('Copié') : t('Copier')}</span>
     </button>
   )
 }
@@ -57,8 +58,8 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 
 function readTheme(): ThemePreference {
   try {
-    const t = localStorage.getItem('theme')
-    return t === 'light' || t === 'dark' ? t : 'system'
+    const saved = localStorage.getItem('theme')
+    return saved === 'light' || saved === 'dark' ? saved : 'system'
   } catch {
     return 'system'
   }
@@ -116,7 +117,7 @@ export function ThemeToggle() {
     <button
       type="button"
       className="icon-btn"
-      aria-label={next === 'dark' ? 'Passer en thème sombre' : 'Passer en thème clair'}
+      aria-label={next === 'dark' ? t('Passer en thème sombre') : t('Passer en thème clair')}
       onClick={toggle}
     >
       {next === 'dark' ? (
@@ -138,19 +139,19 @@ export function DiscordAppSteps({ redirectUrl }: { redirectUrl: string }) {
   return (
     <ol className="steps-help">
       <li>
-        Créez une application Discord sur{' '}
+        {t('Créez une application Discord sur')}{' '}
         <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">
           discord.com/developers/applications
         </a>
         .
       </li>
       <li>
-        Dans l'onglet <b>OAuth2</b>, section <b>Redirects</b>, ajoutez exactement cette adresse :
+        {t("Dans l'onglet")} <b>OAuth2</b>, {t('section')} <b>Redirects</b>, {t('ajoutez exactement cette adresse :')}
         <CopyField value={redirectUrl} />
-        Ouvrez toujours Forgeyard avec cette même adresse : Discord refuse les autres.
+        {t('Ouvrez toujours Forgeyard avec cette même adresse : Discord refuse les autres.')}
       </li>
       <li>
-        Toujours dans <b>OAuth2</b>, copiez le <b>Client ID</b> et le <b>Client Secret</b> ici.
+        {t('Toujours dans')} <b>OAuth2</b>, {t('copiez le')} <b>Client ID</b> {t('et le')} <b>Client Secret</b> {t('ici.')}
       </li>
     </ol>
   )
@@ -170,15 +171,15 @@ function proxyExample(kind: ProxyKind, host: string, ip: string, port: number): 
     case 'caddy':
       return `*.${host} {\n    reverse_proxy ${target}\n}`
     case 'nginx':
-      return `server {\n    listen 443 ssl;\n    server_name *.${host};\n    # ssl_certificate et ssl_certificate_key : votre certificat wildcard *.${host}\n\n    location / {\n        proxy_pass http://${target};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}`
+      return `server {\n    listen 443 ssl;\n    server_name *.${host};\n    # ssl_certificate ${t('et')} ssl_certificate_key : ${t('votre certificat wildcard')} *.${host}\n\n    location / {\n        proxy_pass http://${target};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}`
     case 'traefik':
-      return `# Configuration dynamique (file provider)\nhttp:\n  routers:\n    forgeyard-apps:\n      rule: "HostRegexp(\`^.+\\\\.${host.replace(/\./g, '\\\\.')}$\`)"\n      service: forgeyard-apps\n      tls:\n        certResolver: votre-resolver\n        domains:\n          - main: "${host}"\n            sans: ["*.${host}"]\n  services:\n    forgeyard-apps:\n      loadBalancer:\n        servers:\n          - url: "http://${target}"`
+      return `# ${t('Configuration dynamique')} (file provider)\nhttp:\n  routers:\n    forgeyard-apps:\n      rule: "HostRegexp(\`^.+\\\\.${host.replace(/\./g, '\\\\.')}$\`)"\n      service: forgeyard-apps\n      tls:\n        certResolver: ${t('votre-resolver')}\n        domains:\n          - main: "${host}"\n            sans: ["*.${host}"]\n  services:\n    forgeyard-apps:\n      loadBalancer:\n        servers:\n          - url: "http://${target}"`
     case 'npm':
-      return `Proxy Hosts › Add Proxy Host\n  Domain Names     *.${host}\n  Scheme           http\n  Forward Hostname ${ip}\n  Forward Port     ${port}\n  Websockets       activé\nSSL › certificat wildcard *.${host} (DNS Challenge)`
+      return `Proxy Hosts › Add Proxy Host\n  Domain Names     *.${host}\n  Scheme           http\n  Forward Hostname ${ip}\n  Forward Port     ${port}\n  Websockets       ${t('activé')}\nSSL › ${t('certificat wildcard')} *.${host} (DNS Challenge)`
     case 'haproxy':
-      return `frontend https\n    bind :443 ssl crt /etc/haproxy/certs/${host}.pem   # certificat wildcard *.${host}\n    http-request set-header X-Forwarded-Proto https\n    acl forgeyard_apps hdr_end(host) -i .${host}\n    use_backend forgeyard if forgeyard_apps\n\nbackend forgeyard\n    option forwardfor\n    server traefik ${target}`
+      return `frontend https\n    bind :443 ssl crt /etc/haproxy/certs/${host}.pem   # ${t('certificat wildcard')} *.${host}\n    http-request set-header X-Forwarded-Proto https\n    acl forgeyard_apps hdr_end(host) -i .${host}\n    use_backend forgeyard if forgeyard_apps\n\nbackend forgeyard\n    option forwardfor\n    server traefik ${target}`
     case 'apache':
-      return `# a2enmod proxy proxy_http proxy_wstunnel rewrite ssl headers\n<VirtualHost *:443>\n    ServerName apps.${host}\n    ServerAlias *.${host}\n    SSLEngine on\n    # SSLCertificateFile / SSLCertificateKeyFile : votre certificat wildcard *.${host}\n\n    ProxyPreserveHost On\n    RequestHeader set X-Forwarded-Proto "https"\n    ProxyPass / http://${target}/ upgrade=websocket\n    ProxyPassReverse / http://${target}/\n</VirtualHost>`
+      return `# a2enmod proxy proxy_http proxy_wstunnel rewrite ssl headers\n<VirtualHost *:443>\n    ServerName apps.${host}\n    ServerAlias *.${host}\n    SSLEngine on\n    # SSLCertificateFile / SSLCertificateKeyFile : ${t('votre certificat wildcard')} *.${host}\n\n    ProxyPreserveHost On\n    RequestHeader set X-Forwarded-Proto "https"\n    ProxyPass / http://${target}/ upgrade=websocket\n    ProxyPassReverse / http://${target}/\n</VirtualHost>`
   }
 }
 
@@ -194,8 +195,8 @@ export function ProxySnippet({ domain, port, detectedIp, initialIp }: { domain: 
     if (detectedIp) setIp((cur) => cur || detectedIp)
   }, [detectedIp])
   const [kind, setKind] = useState<ProxyKind>('caddy')
-  const shownIp = ip.trim() || 'IP_LOCALE'
-  const host = domain || 'mondomaine.com'
+  const shownIp = ip.trim() || t('IP_LOCALE')
+  const host = domain || t('mondomaine.com')
   const kinds: [ProxyKind, string][] = [
     ['caddy', 'Caddy'],
     ['nginx', 'Nginx'],
@@ -208,28 +209,28 @@ export function ProxySnippet({ domain, port, detectedIp, initialIp }: { domain: 
     <>
       {detectedIp && !editIp ? (
         <div className="field">
-          <span>IP locale de cette machine</span>
+          <span>{t('IP locale de cette machine')}</span>
           <div className="detected-ip">
             <code>{detectedIp}</code>
-            <span className="muted">trouvée par l’agent</span>
+            <span className="muted">{t('trouvée par l’agent')}</span>
             <button type="button" className="link-btn" onClick={() => setEditIp(true)}>
-              utiliser une autre IP
+              {t('utiliser une autre IP')}
             </button>
           </div>
-          <small>Si votre proxy joint cette machine par une autre adresse (autre carte réseau, VPN comme Tailscale…).</small>
+          <small>{t('Si votre proxy joint cette machine par une autre adresse (autre carte réseau, VPN comme Tailscale…).')}</small>
         </div>
       ) : (
         <label className="field">
-          <span>IP locale de cette machine</span>
+          <span>{t('IP locale de cette machine')}</span>
           <input value={ip} onChange={(e) => setIp(e.target.value)} placeholder="192.168.1.10" />
           <small>
-            Celle par laquelle votre proxy joint cette machine (<code>hostname -I</code>), pas 127.0.0.1. Elle ne sert qu’à remplir
-            l’exemple ci-dessous.
+            {t('Celle par laquelle votre proxy joint cette machine')} (<code>hostname -I</code>),{' '}
+            {t('pas 127.0.0.1. Elle ne sert qu’à remplir l’exemple ci-dessous.')}
           </small>
         </label>
       )}
       <div className="proxy-rule">
-        <strong>Une seule règle à ajouter à votre reverse proxy</strong>
+        <strong>{t('Une seule règle à ajouter à votre reverse proxy')}</strong>
         <div className="proxy-rule-line">
           <code>*.{host}</code>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -240,9 +241,9 @@ export function ProxySnippet({ domain, port, detectedIp, initialIp }: { domain: 
           </code>
         </div>
         <small className="muted">
-          Tous les sous-domaines vers Forgeyard, avec un certificat wildcard. Ensuite chaque nouvelle app marche sans retoucher votre proxy.
+          {t('Tous les sous-domaines vers Forgeyard, avec un certificat wildcard. Ensuite chaque nouvelle app marche sans retoucher votre proxy.')}
         </small>
-        <div className="segmented segmented-small" role="tablist" aria-label="Exemple pour">
+        <div className="segmented segmented-small" role="tablist" aria-label={t('Exemple pour')}>
           {kinds.map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>
               {label}
@@ -252,13 +253,13 @@ export function ProxySnippet({ domain, port, detectedIp, initialIp }: { domain: 
         <CopyField value={proxyExample(kind, host, shownIp, port)} />
         {kind === 'caddy' && (
           <details>
-            <summary>Caddy sans module DNS pour le wildcard ?</summary>
+            <summary>{t('Caddy sans module DNS pour le wildcard ?')}</summary>
             <CopyField
               value={`{\n    on_demand_tls {\n        ask http://${shownIp}:8080/api/caddy/ask\n    }\n}\n\nhttps:// {\n    tls {\n        on_demand\n    }\n    reverse_proxy ${shownIp}:${port}\n}`}
             />
             <small className="muted">
-              Un certificat par app, créé à sa première visite, seulement si c’est une vraie app. Si votre Caddyfile a déjà un bloc{' '}
-              <code>{'{ … }'}</code> tout en haut, mettez <code>on_demand_tls</code> dedans.
+              {t('Un certificat par app, créé à sa première visite, seulement si c’est une vraie app. Si votre Caddyfile a déjà un bloc')}{' '}
+              <code>{'{ … }'}</code> {t('tout en haut, mettez')} <code>on_demand_tls</code> {t('dedans.')}
             </small>
           </details>
         )}
@@ -302,7 +303,7 @@ export function Modal({
         <h2>{title}</h2>
         {subtitle && <p className="muted">{subtitle}</p>}
       </div>
-      <button type="button" className="icon-btn" aria-label="Fermer" onClick={onClose}>
+      <button type="button" className="icon-btn" aria-label={t('Fermer')} onClick={onClose}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <path d="M6 6l12 12M18 6 6 18" />
         </svg>
@@ -425,21 +426,21 @@ export function AppLogo({ url, color, name, size = 40, faded }: { url?: string; 
 /** How long something has been up, as « depuis … » reads it: quelques secondes, 5 min, 2 h, 3 jours. */
 export function upFor(unix: number): string {
   const s = Math.max(0, Date.now() / 1000 - unix)
-  if (s < 60) return 'quelques secondes'
+  if (s < 60) return t('quelques secondes')
   if (s < 3600) return `${Math.floor(s / 60)} min`
   if (s < 48 * 3600) return `${Math.floor(s / 3600)} h`
-  return `${Math.floor(s / 86400)} jours`
+  return t('{n} jours', { n: Math.floor(s / 86400) })
 }
 
 /** How to get a Discord webhook address, shared by instance and personal notifications. */
 export function WebhookSteps() {
   return (
     <ol className="steps-help">
-      <li>Sur Discord, ouvrez les paramètres du salon qui recevra les alertes (un salon privé fait très bien l’affaire).</li>
+      <li>{t('Sur Discord, ouvrez les paramètres du salon qui recevra les alertes (un salon privé fait très bien l’affaire).')}</li>
       <li>
-        <b>Intégrations</b> › <b>Webhooks</b> › <b>Nouveau webhook</b>, puis <b>Copier l’URL du webhook</b>.
+        <b>{t('Intégrations')}</b> › <b>Webhooks</b> › <b>{t('Nouveau webhook')}</b>, {t('puis')} <b>{t('Copier l’URL du webhook')}</b>.
       </li>
-      <li>Collez-la ici : elle est chiffrée et n’est plus jamais réaffichée.</li>
+      <li>{t('Collez-la ici : elle est chiffrée et n’est plus jamais réaffichée.')}</li>
     </ol>
   )
 }
@@ -477,12 +478,12 @@ export function WebhookForm({
 
   return (
     <div className="field">
-      <span>Webhook Discord</span>
+      <span>{t('Webhook Discord')}</span>
       <div className="webhook-row">
         <input
           value={webhook}
           onChange={(e) => setWebhook(e.target.value)}
-          placeholder={isSet ? '•••••••• (enregistré)' : 'https://discord.com/api/webhooks/…'}
+          placeholder={isSet ? t('•••••••• (enregistré)') : 'https://discord.com/api/webhooks/…'}
           autoComplete="off"
         />
         <button
@@ -493,19 +494,19 @@ export function WebhookForm({
             run(async () => {
               await onSave(webhook.trim())
               setWebhook('')
-            }, 'Webhook enregistré.')
+            }, t('Webhook enregistré.'))
           }
         >
-          Enregistrer
+          {t('Enregistrer')}
         </button>
       </div>
       {isSet && (
         <span className="row-actions">
-          <button type="button" className="btn btn-small" disabled={busy} onClick={() => run(onTest, 'Message de test envoyé : regardez votre salon Discord.')}>
-            Envoyer un test
+          <button type="button" className="btn btn-small" disabled={busy} onClick={() => run(onTest, t('Message de test envoyé : regardez votre salon Discord.'))}>
+            {t('Envoyer un test')}
           </button>
-          <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={() => run(onClear, 'Webhook retiré : plus aucune alerte.')}>
-            Retirer
+          <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={() => run(onClear, t('Webhook retiré : plus aucune alerte.'))}>
+            {t('Retirer')}
           </button>
         </span>
       )}
@@ -552,7 +553,7 @@ export function AreaChart({
   const W = 600
   const H = 120
   if (values.length < 2) {
-    return <div className="chart-empty muted">Pas encore assez de mesures : elles arrivent toutes les 15 s.</div>
+    return <div className="chart-empty muted">{t('Pas encore assez de mesures : elles arrivent toutes les 15 s.')}</div>
   }
   const peakValue = Math.max(...values)
   const showRef = !!reference && peakValue >= reference.value / 2
@@ -572,7 +573,7 @@ export function AreaChart({
   return (
     <div>
       <div className="chart-area" onMouseMove={pick} onMouseLeave={() => setHover(null)}>
-        <svg className="chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${label} : moyenne ${format(avg)}, pic ${format(peak)}`}>
+        <svg className="chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t('{label} : moyenne {avg}, pic {peak}', { label, avg: format(avg), peak: format(peak) })}>
           <line x1="0" y1={H / 2} x2={W} y2={H / 2} className="chart-grid" />
           {showRef && <line x1="0" y1={y(reference!.value)} x2={W} y2={y(reference!.value)} className="chart-ref" vectorEffect="non-scaling-stroke" />}
           <polygon points={`0,${H} ${pts.join(' ')} ${W},${H}`} fill={color} opacity="0.12" />
@@ -599,7 +600,7 @@ export function AreaChart({
           {timeFormat(times[0])} → {timeFormat(times[times.length - 1])}
         </span>
         <span>
-          moyenne {format(avg)} · pic {format(peak)}
+          {t('moyenne {avg} · pic {peak}', { avg: format(avg), peak: format(peak) })}
         </span>
       </div>
     </div>
@@ -622,22 +623,16 @@ export function useRoute(): [string[], (path: string) => void] {
   return [route, (path: string) => (window.location.hash = '/' + path)]
 }
 
-/** Sizes in powers of 1024, as Docker counts memory limits (512 Mo = 512 × 1024²). */
-export function formatBytes(n: number): string {
-  const k = 1024
-  if (n >= k ** 4) return `${(n / k ** 4).toFixed(1)} To`
-  if (n >= k ** 3) return `${(n / k ** 3).toFixed(1)} Go`
-  if (n >= k ** 2) return `${Math.round(n / k ** 2)} Mo`
-  return `${Math.round(n / k)} Ko`
-}
+// Defined with the other locale-aware formats; kept exported from here for its callers.
+export { formatBytes }
 
 export function since(unix?: number): string {
-  if (!unix) return 'jamais'
+  if (!unix) return t('jamais')
   const min = Math.round((Date.now() / 1000 - unix) / 60)
-  if (min < 1) return "à l'instant"
-  if (min < 60) return `il y a ${min} min`
-  if (min < 48 * 60) return `il y a ${Math.round(min / 60)} h`
-  return new Date(unix * 1000).toLocaleDateString('fr-FR')
+  if (min < 1) return t("à l'instant")
+  if (min < 60) return t('il y a {n} min', { n: min })
+  if (min < 48 * 60) return t('il y a {n} h', { n: Math.round(min / 60) })
+  return formatDate(unix)
 }
 
 /**
@@ -658,8 +653,8 @@ export function useRedeploy(active: boolean): [busy: boolean, start: () => void]
       setPending(false)
       return
     }
-    const t = setTimeout(() => setPending(false), 15000)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setPending(false), 15000)
+    return () => clearTimeout(timer)
   }, [pending, active])
   return [pending || active, () => {
     seen.current = false

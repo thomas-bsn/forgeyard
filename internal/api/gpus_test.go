@@ -64,7 +64,7 @@ func TestAppGpus(t *testing.T) {
 	ollama := appInput{Name: "ollama", Image: "ollama/ollama", Port: 11434, GPU: &gpuRequest{All: true}}
 	// The node has not checked its GPUs yet.
 	var e errorResponse
-	if code := postJSON(t, admin, ts.URL+"/api/apps", ollama, &e); code != http.StatusConflict || !strings.Contains(e.Error, "pas encore vérifié") {
+	if code := postJSON(t, admin, ts.URL+"/api/apps", ollama, &e); code != http.StatusConflict || !strings.Contains(e.Error, "has not checked") {
 		t.Fatalf("unchecked node: %d %s", code, e.Error)
 	}
 	// Docker cannot give GPUs.
@@ -86,7 +86,7 @@ func TestAppGpus(t *testing.T) {
 	}
 	unknown := ollama
 	unknown.GPU = &gpuRequest{IDs: []string{"GPU-nope"}}
-	if code := postJSON(t, admin, ts.URL+"/api/apps", unknown, &e); code != http.StatusConflict || !strings.Contains(e.Error, "n'a pas ce GPU") {
+	if code := postJSON(t, admin, ts.URL+"/api/apps", unknown, &e); code != http.StatusConflict || !strings.Contains(e.Error, "does not have this GPU") {
 		t.Fatalf("unknown GPU: %d %s", code, e.Error)
 	}
 

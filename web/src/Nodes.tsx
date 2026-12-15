@@ -3,6 +3,7 @@ import { api, errorMessage, type App, type Container, type JoinCommand, type Nod
 import { CopyField, formatBytes, Modal, ProxySnippet, since, Switch } from './ui'
 import { TopologyMap, TopologyTable } from './Network'
 import { Logs } from './Apps'
+import { formatTime, t } from './i18n'
 
 const POLL_MS = 5000
 // How long a removed node's card takes to fade out (the .node-gone animation).
@@ -10,10 +11,10 @@ const REMOVAL_MS = 400
 
 type View = 'cards' | 'map' | 'table'
 
-const views: [View, string][] = [
-  ['cards', 'Cartes'],
-  ['map', 'Topologie'],
-  ['table', 'Tableau'],
+const views = (): [View, string][] => [
+  ['cards', t('Cartes')],
+  ['map', t('Topologie')],
+  ['table', t('Tableau')],
 ]
 
 // The chosen view is remembered by the browser.
@@ -77,43 +78,43 @@ export default function Nodes({ localSupported }: { localSupported: boolean }) {
     <div className="section">
       <div className="toolbar">
         <h1 className="toolbar-title">
-          Nodes{' '}
+          {t('Nodes')}{' '}
           <span className="muted">
-            {online} en ligne sur {joined}
+            {t('{online} en ligne sur {total}', { online, total: joined })}
           </span>
         </h1>
-        <div className="segmented" role="tablist" aria-label="Vue des nodes">
-          {views.map(([v, label]) => (
+        <div className="segmented" role="tablist" aria-label={t('Vue des nodes')}>
+          {views().map(([v, label]) => (
             <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => pickView(v)}>
               {label}
             </button>
           ))}
         </div>
         {agents && (
-          <label className="toolbar-switch" title={`Les agents suivent la version du serveur (${shortVersion(agents.serverVersion)})`}>
-            <span className="muted">Mise à jour auto des agents</span>
+          <label className="toolbar-switch" title={t('Les agents suivent la version du serveur ({version})', { version: shortVersion(agents.serverVersion) })}>
+            <span className="muted">{t('Mise à jour auto des agents')}</span>
             <Switch
               checked={agents.autoUpdate}
               onChange={async (v) => setAgents(await api.saveAgentSettings(v).catch(() => agents))}
-              label="Mise à jour automatique des agents"
+              label={t('Mise à jour automatique des agents')}
             />
           </label>
         )}
         <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
-          + Ajouter un node
+          + {t('Ajouter un node')}
         </button>
       </div>
       <div className="overview-stats node-overview-stats">
-        <div className="overview-stat"><strong>{online}</strong><span>Connectés</span></div>
-        <div className="overview-stat"><strong>{formatBytes(freeMemory)}</strong><span>Mémoire disponible</span></div>
-        <div className="overview-stat"><strong>{deployed}</strong><span>Apps déployées</span></div>
-        <div className="overview-stat"><strong>{outdated}</strong><span>Mise à jour requise</span></div>
+        <div className="overview-stat"><strong>{online}</strong><span>{t('Connectés')}</span></div>
+        <div className="overview-stat"><strong>{formatBytes(freeMemory)}</strong><span>{t('Mémoire disponible')}</span></div>
+        <div className="overview-stat"><strong>{deployed}</strong><span>{t('Apps déployées')}</span></div>
+        <div className="overview-stat"><strong>{outdated}</strong><span>{t('Mise à jour requise')}</span></div>
       </div>
       {error && <p className="error">{error}</p>}
       {nodes && nodes.length === 0 && (
         <div className="empty-state">
-          <strong>Aucun node</strong>
-          <span>Un node est une machine qui fait tourner les apps. Ajoutez-en un pour commencer.</span>
+          <strong>{t('Aucun node')}</strong>
+          <span>{t('Un node est une machine qui fait tourner les apps. Ajoutez-en un pour commencer.')}</span>
         </div>
       )}
       {view === 'map' && nodes && nodes.length > 0 && <TopologyMap />}
@@ -171,7 +172,7 @@ export default function Nodes({ localSupported }: { localSupported: boolean }) {
 type Place = 'this' | 'lan' | 'remote'
 type NodeCheck = { connected: boolean; traefik: 'ok' | 'down' | 'unknown'; reach: 'ok' | 'error' | 'skip'; reachTarget?: string; reachDetail?: string }
 
-const steps = ['Nom', 'Où est la machine', 'Devant les apps', 'Installer l’agent']
+const steps = () => [t('Nom'), t('Où est la machine'), t('Devant les apps'), t('Installer l’agent')]
 
 /**
  * Adding a node, step by step: its name, where the machine is (Forgeyard's own, on its network, or
@@ -191,7 +192,7 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
   const [check, setCheck] = useState<NodeCheck | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const frontName = front?.name ?? 'la machine de Forgeyard'
+  const frontName = front?.name ?? t('la machine de Forgeyard')
 
   useEffect(() => {
     api.instance().then((i) => setDomain(i.appsDomain ?? ''), () => {})
@@ -218,10 +219,10 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
       }
     }
     tick()
-    const t = setInterval(tick, 3000)
+    const timer = setInterval(tick, 3000)
     return () => {
       live = false
-      clearInterval(t)
+      clearInterval(timer)
     }
   }, [step, join])
 
@@ -250,25 +251,25 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
   const options: { key: Ingress; title: string; text: string; flow: string; recommended?: boolean }[] =
     place === 'this'
       ? [
-          { key: 'traefik', title: 'Traefik de Forgeyard', text: 'Il prend les ports 80 et 443 de cette machine et gère le HTTPS. Rien à configurer.', flow: 'Internet → Traefik :443 → apps', recommended: true },
-          { key: 'proxy', title: 'Mon reverse proxy', text: 'Ton Caddy, Nginx… garde 80/443 et envoie les apps au Traefik de Forgeyard. Une règle à ajouter.', flow: `Internet → ton proxy :443 → Traefik :${port} → apps` },
+          { key: 'traefik', title: t('Traefik de Forgeyard'), text: t('Il prend les ports 80 et 443 de cette machine et gère le HTTPS. Rien à configurer.'), flow: 'Internet → Traefik :443 → apps', recommended: true },
+          { key: 'proxy', title: t('Mon reverse proxy'), text: t('Ton Caddy, Nginx… garde 80/443 et envoie les apps au Traefik de Forgeyard. Une règle à ajouter.'), flow: t('Internet → ton proxy :443 → Traefik :{port} → apps', { port }) },
         ]
       : place === 'lan'
         ? [
             front
-              ? { key: 'relay', title: `Traefik de ${frontName}`, text: `Les visites arrivent sur ${frontName}, qui les relaie à ce node par le réseau local. Rien à configurer.`, flow: `box → ${frontName} :443 → ce node :${port} → apps`, recommended: true }
-              : { key: 'traefik', title: 'Traefik de l’agent', text: 'Il prend les ports 80 et 443 de cette machine : la box doit les lui envoyer.', flow: 'box → Traefik :443 → apps' },
-            { key: 'proxy', title: 'Mon reverse proxy', text: 'Ton Caddy (sur une autre machine ou celle-ci) envoie lui-même les apps au Traefik de ce node. Une règle à ajouter.', flow: `box → ton proxy :443 → ce node :${port} → apps` },
+              ? { key: 'relay', title: t('Traefik de {name}', { name: frontName }), text: t('Les visites arrivent sur {name}, qui les relaie à ce node par le réseau local. Rien à configurer.', { name: frontName }), flow: t('box → {name} :443 → ce node :{port} → apps', { name: frontName, port }), recommended: true }
+              : { key: 'traefik', title: t('Traefik de l’agent'), text: t('Il prend les ports 80 et 443 de cette machine : la box doit les lui envoyer.'), flow: t('box → Traefik :443 → apps') },
+            { key: 'proxy', title: t('Mon reverse proxy'), text: t('Ton Caddy (sur une autre machine ou celle-ci) envoie lui-même les apps au Traefik de ce node. Une règle à ajouter.'), flow: t('box → ton proxy :443 → ce node :{port} → apps', { port }) },
             // For a machine the local network cannot reach (WSL, a guest network…).
-            ...(front ? [{ key: 'tunnel' as const, title: 'Tunnel par l’agent', text: `Les visites arrivent sur ${frontName}, qui les passe à ce node par la connexion de son agent. Aucun port à ouvrir sur la machine.`, flow: `box → ${frontName} :443 → agent → apps` }] : []),
+            ...(front ? [{ key: 'tunnel' as const, title: t('Tunnel par l’agent'), text: t('Les visites arrivent sur {name}, qui les passe à ce node par la connexion de son agent. Aucun port à ouvrir sur la machine.', { name: frontName }), flow: t('box → {name} :443 → agent → apps', { name: frontName }) }] : []),
           ]
         : [
-            ...(front ? [{ key: 'tunnel' as const, title: 'Tunnel par l’agent', text: `Les visites arrivent sur ${frontName}, qui les passe à ce node par la connexion de son agent. Aucun port à ouvrir sur la machine.`, flow: `box → ${frontName} :443 → agent → apps`, recommended: true }] : []),
-            { key: 'traefik', title: 'Traefik de l’agent', text: 'Il prend les ports 80 et 443 de la machine et gère le HTTPS : la machine doit avoir sa propre IP publique.', flow: 'Internet → Traefik :443 → apps', recommended: !front },
-            { key: 'proxy', title: 'Mon reverse proxy', text: 'Ton Caddy, Nginx… garde 80/443 et envoie les apps au Traefik de l’agent. Une règle à ajouter.', flow: `Internet → ton proxy :443 → Traefik :${port} → apps` },
+            ...(front ? [{ key: 'tunnel' as const, title: t('Tunnel par l’agent'), text: t('Les visites arrivent sur {name}, qui les passe à ce node par la connexion de son agent. Aucun port à ouvrir sur la machine.', { name: frontName }), flow: t('box → {name} :443 → agent → apps', { name: frontName }), recommended: true }] : []),
+            { key: 'traefik', title: t('Traefik de l’agent'), text: t('Il prend les ports 80 et 443 de la machine et gère le HTTPS : la machine doit avoir sa propre IP publique.'), flow: 'Internet → Traefik :443 → apps', recommended: !front },
+            { key: 'proxy', title: t('Mon reverse proxy'), text: t('Ton Caddy, Nginx… garde 80/443 et envoie les apps au Traefik de l’agent. Une règle à ajouter.'), flow: t('Internet → ton proxy :443 → Traefik :{port} → apps', { port }) },
           ]
-  const placeText = { this: 'cette machine', lan: 'dans ton réseau', remote: 'ailleurs' }[place]
-  const recap = [place === 'this' ? 'Cette machine' : `« ${name} »`, step > 2 && placeText, step > 3 && options.find((o) => o.key === ingress)?.title]
+  const placeText = { this: t('cette machine'), lan: t('dans ton réseau'), remote: t('ailleurs') }[place]
+  const recap = [place === 'this' ? t('Cette machine') : t('« {name} »', { name }), step > 2 && placeText, step > 3 && options.find((o) => o.key === ingress)?.title]
     .filter(Boolean)
     .join(' · ')
   const canNext = step === 1 ? /^[a-z0-9][a-z0-9-]{0,31}$/.test(name) || place === 'this' : true
@@ -276,7 +277,7 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
 
   return (
     <Modal
-      title="Ajouter un node"
+      title={t('Ajouter un node')}
       onClose={onClose}
       onSubmit={(e: FormEvent) => {
         e.preventDefault()
@@ -288,34 +289,34 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
         <>
           {step > 1 && step < 4 ? (
             <button type="button" className="btn" onClick={() => setStep(step - 1)} disabled={busy}>
-              ← Retour
+              ← {t('Retour')}
             </button>
           ) : (
             <button type="button" className="btn" onClick={step === 4 ? onDone : onClose}>
-              {step === 4 ? 'Fermer' : 'Annuler'}
+              {step === 4 ? t('Fermer') : t('Annuler')}
             </button>
           )}
           <span className="spacer" />
           {step < 3 && (
             <button type="submit" className="btn btn-primary" disabled={!canNext}>
-              Continuer →
+              {t('Continuer')} →
             </button>
           )}
           {step === 3 && (
             <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Création…' : place === 'this' ? 'Activer cette machine' : 'Créer et obtenir la commande'}
+              {busy ? t('Création…') : place === 'this' ? t('Activer cette machine') : t('Créer et obtenir la commande')}
             </button>
           )}
           {step === 4 && ready && (
             <button type="button" className="btn btn-primary" onClick={onDone}>
-              Terminer
+              {t('Terminer')}
             </button>
           )}
         </>
       }
     >
       <div className="wizard-steps">
-        {steps.map((s, i) => (
+        {steps().map((s, i) => (
           <span key={s} className={`wizard-step ${i + 1 < step ? 'done' : ''} ${i + 1 === step ? 'on' : ''}`}>
             <i>{i + 1 < step ? '✓' : i + 1}</i>
             {s}
@@ -329,20 +330,20 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
           {localAvailable && (
             <div className="auth-options">
               <button type="button" className={`auth-option ${place === 'this' ? 'selected' : ''}`} onClick={() => pickPlace('this')} aria-pressed={place === 'this'}>
-                <strong>Cette machine</strong>
-                <small>Celle où tourne Forgeyard : son agent est déjà là, rien à installer.</small>
+                <strong>{t('Cette machine')}</strong>
+                <small>{t('Celle où tourne Forgeyard : son agent est déjà là, rien à installer.')}</small>
               </button>
               <button type="button" className={`auth-option ${place !== 'this' ? 'selected' : ''}`} onClick={() => pickPlace('lan')} aria-pressed={place !== 'this'}>
-                <strong>Une autre machine</strong>
-                <small>Un autre serveur avec Docker.</small>
+                <strong>{t('Une autre machine')}</strong>
+                <small>{t('Un autre serveur avec Docker.')}</small>
               </button>
             </div>
           )}
           {place !== 'this' && (
             <label className="field">
-              <span>Comment s’appelle cette machine ?</span>
+              <span>{t('Comment s’appelle cette machine ?')}</span>
               <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="raspberry-pi" pattern="[a-z0-9][a-z0-9\-]{0,31}" required autoFocus />
-              <small>Juste pour toi : il apparaît sur la page Nodes et dans la topologie. Lettres, chiffres et tirets.</small>
+              <small>{t('Juste pour toi : il apparaît sur la page Nodes et dans la topologie. Lettres, chiffres et tirets.')}</small>
             </label>
           )}
         </>
@@ -350,21 +351,21 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
 
       {step === 2 &&
         (place === 'this' ? (
-          <p className="hint">C’est la machine de Forgeyard : elle reçoit elle-même les visites. Passe à l’étape suivante.</p>
+          <p className="hint">{t('C’est la machine de Forgeyard : elle reçoit elle-même les visites. Passe à l’étape suivante.')}</p>
         ) : (
           <div className="field">
-            <span>Où est la machine ?</span>
+            <span>{t('Où est la machine ?')}</span>
             <div className="auth-options">
               <button type="button" className={`auth-option ${place === 'lan' ? 'selected' : ''}`} onClick={() => pickPlace('lan')} aria-pressed={place === 'lan'}>
-                <strong>🏠 Dans mon réseau</strong>
+                <strong>🏠 {t('Dans mon réseau')}</strong>
                 <small>
-                  Derrière la même box que {frontName}
-                  {front?.localIp ? ` (${front.localIp})` : ''}. Rien à ouvrir sur la box.
+                  {t('Derrière la même box que {name}', { name: frontName })}
+                  {front?.localIp ? ` (${front.localIp})` : ''}. {t('Rien à ouvrir sur la box.')}
                 </small>
               </button>
               <button type="button" className={`auth-option ${place === 'remote' ? 'selected' : ''}`} onClick={() => pickPlace('remote')} aria-pressed={place === 'remote'}>
-                <strong>🌍 Ailleurs</strong>
-                <small>Un VPS, une autre maison, un bureau : elle a sa propre IP publique.</small>
+                <strong>🌍 {t('Ailleurs')}</strong>
+                <small>{t('Un VPS, une autre maison, un bureau : elle a sa propre IP publique.')}</small>
               </button>
             </div>
           </div>
@@ -373,12 +374,12 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
       {step === 3 && (
         <>
           <div className="field">
-            <span>Qui reçoit les visites de ses apps ?</span>
+            <span>{t('Qui reçoit les visites de ses apps ?')}</span>
             <div className="auth-options">
               {options.map((o) => (
                 <button key={o.key} type="button" className={`auth-option ${ingress === o.key ? 'selected' : ''}`} onClick={() => setIngress(o.key)} aria-pressed={ingress === o.key}>
                   <strong>
-                    {o.title} {o.recommended && <span className="badge badge-up">recommandé</span>}
+                    {o.title} {o.recommended && <span className="badge badge-up">{t('recommandé')}</span>}
                   </strong>
                   <small>{o.text}</small>
                   <small className="mono">{o.flow}</small>
@@ -388,16 +389,16 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
           </div>
           {place === 'remote' && ingress !== 'tunnel' && (
             <label className="field">
-              <span>IP publique de la machine</span>
+              <span>{t('IP publique de la machine')}</span>
               <input value={publicIp} onChange={(e) => setPublicIp(e.target.value.trim())} placeholder="51.210.33.7" required />
-              <small>Le DNS de ses apps pointera ici.</small>
+              <small>{t('Le DNS de ses apps pointera ici.')}</small>
             </label>
           )}
           {ingress !== 'traefik' && ingress !== 'tunnel' && (
             <label className="field field-narrow">
-              <span>{ingress === 'relay' ? 'Port du Traefik de ce node pour le relais' : 'Port du Traefik, vers lequel ton proxy envoie les apps'}</span>
+              <span>{ingress === 'relay' ? t('Port du Traefik de ce node pour le relais') : t('Port du Traefik, vers lequel ton proxy envoie les apps')}</span>
               <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} required />
-              <small>Garde 8090 sauf s’il est déjà pris sur la machine.</small>
+              <small>{t('Garde 8090 sauf s’il est déjà pris sur la machine.')}</small>
             </label>
           )}
           {ingress === 'proxy' && <ProxySnippet domain={domain} port={Number(port) || 8090} initialIp={place === 'lan' ? undefined : '127.0.0.1'} />}
@@ -408,30 +409,29 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
       {step === 4 && join && (
         <>
           {join.node.isLocal ? (
-            <p>L’agent de cette machine se connecte tout seul dans quelques secondes : rien à lancer.</p>
+            <p>{t('L’agent de cette machine se connecte tout seul dans quelques secondes : rien à lancer.')}</p>
           ) : (
             <>
-              <span className="muted">Lance cette commande sur « {join.node.name} », dans un terminal (elle ne sert qu’une fois, pendant une heure) :</span>
+              <span className="muted">{t('Lance cette commande sur « {name} », dans un terminal (elle ne sert qu’une fois, pendant une heure) :', { name: join.node.name })}</span>
               <CopyField value={`sudo ${join.dockerCommand}`} />
               {join.node.lan && join.dockerCommand.includes('--agent-server') && (
                 <small className="muted">
-                  Ajouté pour toi : <code>--agent-server {join.agentServer}</code>, la machine joint {frontName} directement par le réseau local.
+                  {t('Ajouté pour toi :')} <code>--agent-server {join.agentServer}</code>{t(', la machine joint {name} directement par le réseau local.', { name: frontName })}
                 </small>
               )}
               {!join.node.lan && (
                 <small className="muted">
-                  L’agent se connecte à <code>{join.agentServer}</code> : ce port doit être joignable depuis la machine (avec Cloudflare, le nom de
-                  Forgeyard doit être en « DNS only »).
+                  {t('L’agent se connecte à')} <code>{join.agentServer}</code> {t(': ce port doit être joignable depuis la machine (avec Cloudflare, le nom de Forgeyard doit être en « DNS only »).')}
                 </small>
               )}
             </>
           )}
           <ul className="check-list">
-            <CheckItem state={node?.state === 'online' ? 'ok' : 'wait'} text={node?.state === 'online' ? `Agent connecté${node.os ? ` (${node.os} · ${node.arch} · ${node.cpus} CPU)` : ''}` : 'En attente de la connexion de l’agent…'} />
+            <CheckItem state={node?.state === 'online' ? 'ok' : 'wait'} text={node?.state === 'online' ? (node.os ? t('Agent connecté ({os} · {arch} · {cpus} CPU)', { os: node.os, arch: node.arch, cpus: node.cpus }) : t('Agent connecté')) : t('En attente de la connexion de l’agent…')} />
             {node?.state === 'online' && (
               <CheckItem
                 state={!check || check.traefik === 'unknown' ? 'wait' : check.traefik === 'ok' ? 'ok' : 'error'}
-                text={check?.traefik === 'down' ? 'Traefik ne tourne pas : regarde les logs de l’agent' : check?.traefik === 'ok' ? `Traefik lancé${ingress === 'traefik' ? ' sur 80 et 443' : ingress === 'tunnel' ? ', sans port ouvert' : ` sur le port ${port}`}` : 'Lancement de Traefik…'}
+                text={check?.traefik === 'down' ? t('Traefik ne tourne pas : regarde les logs de l’agent') : check?.traefik === 'ok' ? (ingress === 'traefik' ? t('Traefik lancé sur 80 et 443') : ingress === 'tunnel' ? t('Traefik lancé, sans port ouvert') : t('Traefik lancé sur le port {port}', { port })) : t('Lancement de Traefik…')}
               />
             )}
             {node?.state === 'online' && check && check.reach !== 'skip' && (
@@ -439,10 +439,12 @@ function AddNode({ localAvailable, front, onDone, onClose }: { localAvailable: b
                 state={check.reach === 'ok' ? 'ok' : 'error'}
                 text={
                   check.reach !== 'ok'
-                    ? (check.reachDetail ?? 'injoignable')
+                    ? (check.reachDetail ?? t('injoignable'))
                     : ingress === 'tunnel'
-                      ? `${frontName} joint ce node par le tunnel de son agent`
-                      : `${ingress === 'relay' ? `${frontName} joint ce node` : 'Traefik joignable'} sur ${check.reachTarget}`
+                      ? t('{name} joint ce node par le tunnel de son agent', { name: frontName })
+                      : ingress === 'relay'
+                        ? t('{name} joint ce node sur {target}', { name: frontName, target: check.reachTarget ?? '' })
+                        : t('Traefik joignable sur {target}', { target: check.reachTarget ?? '' })
                 }
               />
             )}
@@ -466,7 +468,7 @@ function CheckItem({ state, text }: { state: 'ok' | 'wait' | 'error' | 'info'; t
 }
 
 function JoinInstructions({ join, lanIp, onClose }: { join: JoinCommand; lanIp?: string; onClose: () => void }) {
-  const expires = new Date(join.expiresAt * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+  const expires = formatTime(join.expiresAt, { hour: '2-digit', minute: '2-digit' })
   const [sameNetwork, setSameNetwork] = useState(false)
   const port = join.agentServer.slice(join.agentServer.lastIndexOf(':') + 1)
   // On the server's local network, the agent dials it directly, without going through the internet.
@@ -474,49 +476,46 @@ function JoinInstructions({ join, lanIp, onClose }: { join: JoinCommand; lanIp?:
   const command = sameNetwork && lanServer ? `${join.dockerCommand} --agent-server ${lanServer}` : join.dockerCommand
   return (
     <Modal
-      title={join.node.isLocal ? 'Cette machine' : `Connecter « ${join.node.name} »`}
+      title={join.node.isLocal ? t('Cette machine') : t('Connecter « {name} »', { name: join.node.name })}
       onClose={onClose}
       wide
       footer={
         <button type="button" className="btn btn-primary" onClick={onClose}>
-          Terminé
+          {t('Terminé')}
         </button>
       }
     >
       {join.node.isLocal ? (
         <p>
-          L’agent de cette machine va se connecter tout seul dans quelques secondes : rien à faire. S’il n’apparaît pas en ligne,
-          vérifiez qu’il tourne avec <code>docker compose ps</code>.
+          {t('L’agent de cette machine va se connecter tout seul dans quelques secondes : rien à faire. S’il n’apparaît pas en ligne, vérifiez qu’il tourne avec')} <code>docker compose ps</code>.
         </p>
       ) : (
         <>
-          <p className="muted">Rien à installer à part Docker : l’agent Forgeyard est une image Docker, téléchargée et lancée automatiquement.</p>
+          <p className="muted">{t('Rien à installer à part Docker : l’agent Forgeyard est une image Docker, téléchargée et lancée automatiquement.')}</p>
           {lanServer && !join.node.lan && (
             <label className="check">
               <input type="checkbox" checked={sameNetwork} onChange={(e) => setSameNetwork(e.target.checked)} />
               <span>
-                <b>Cette machine est sur le même réseau local que Forgeyard</b>
-                <small>L’agent joindra Forgeyard directement en {lanServer}, sans passer par internet.</small>
+                <b>{t('Cette machine est sur le même réseau local que Forgeyard')}</b>
+                <small>{t('L’agent joindra Forgeyard directement en {address}, sans passer par internet.', { address: lanServer })}</small>
               </span>
             </label>
           )}
           <ol className="steps-help">
             <li>
-              Sur la machine à ajouter, lancez cette commande dans un terminal :
+              {t('Sur la machine à ajouter, lancez cette commande dans un terminal :')}
               <CopyField value={command} />
             </li>
-            <li>Le node apparaît en ligne en quelques secondes. L’agent redémarre tout seul avec la machine.</li>
+            <li>{t('Le node apparaît en ligne en quelques secondes. L’agent redémarre tout seul avec la machine.')}</li>
           </ol>
           {!sameNetwork && (
             <p className="muted">
-              L’agent se connecte à <code>{join.agentServer}</code> : ce port doit être joignable depuis la machine. Avec Cloudflare,
-              l’enregistrement de Forgeyard doit être en « DNS only » (le proxy orange ne transporte que le HTTPS), et le port{' '}
-              {port} redirigé sur votre box si la machine est ailleurs.
+              {t('L’agent se connecte à')} <code>{join.agentServer}</code>{' '}
+              {t(': ce port doit être joignable depuis la machine. Avec Cloudflare, l’enregistrement de Forgeyard doit être en « DNS only » (le proxy orange ne transporte que le HTTPS), et le port {port} redirigé sur votre box si la machine est ailleurs.', { port })}
             </p>
           )}
           <p className="muted">
-            Cette commande ne sert qu’une fois et expire à {expires}. Elle n’est plus jamais affichée : en cas de besoin, générez-en une
-            nouvelle depuis la carte du node.
+            {t('Cette commande ne sert qu’une fois et expire à {time}. Elle n’est plus jamais affichée : en cas de besoin, générez-en une nouvelle depuis la carte du node.', { time: expires })}
           </p>
         </>
       )}
@@ -577,7 +576,7 @@ function NodeCard({
 
   // Away right after an update: its agent is restarting, not lost.
   const restarting = node.state === 'offline' && node.updating
-  const stateLabel = restarting ? 'Mise à jour…' : { pending: 'En attente', online: 'En ligne', offline: 'Hors ligne' }[node.state]
+  const stateLabel = restarting ? t('Mise à jour…') : { pending: t('En attente'), online: t('En ligne'), offline: t('Hors ligne') }[node.state]
   const tone = restarting ? 'warn' : { pending: '', online: 'up', offline: 'down' }[node.state]
   const [showLogs, setShowLogs] = useState(false)
   const appsOnline = apps.filter((a) => a.state === 'running').length
@@ -588,25 +587,25 @@ function NodeCard({
       <div className="node-head">
         <span className={`dot ${tone ? `dot-${tone}` : ''}`} />
         <h2 className="node-name">{node.name}</h2>
-        {node.isLocal && <span className="badge badge-accent">cette machine</span>}
-        <span className={`node-state ${tone ? `text-${tone}` : 'muted'}`}>{removal ? 'Retrait…' : stateLabel}</span>
+        {node.isLocal && <span className="badge badge-accent">{t('cette machine')}</span>}
+        <span className={`node-state ${tone ? `text-${tone}` : 'muted'}`}>{removal ? t('Retrait…') : stateLabel}</span>
       </div>
 
       {node.state === 'pending' ? (
-        <p className="muted">La machine n’a pas encore rejoint Forgeyard.</p>
+        <p className="muted">{t('La machine n’a pas encore rejoint Forgeyard.')}</p>
       ) : (
         <>
           <p className="muted node-specs">
             {node.hostname} · {node.os} · {node.arch} · {node.cpus} CPU
             {node.dockerVersion ? ` · Docker ${node.dockerVersion}` : ''}
-            {!m && <> · vu {since(node.lastSeenAt)}</>}
+            {!m && <> · {t('vu {since}', { since: since(node.lastSeenAt) })}</>}
           </p>
           {node.state === 'online' && !node.dockerVersion && (
             <div className="banner banner-down">
               <span className="dot dot-down" />
               <span>
-                L’agent n’arrive pas à joindre Docker sur cette machine{node.dockerError ? ` : ${node.dockerError}` : '.'} Vérifiez que le
-                socket est monté (<code>-v /var/run/docker.sock:/var/run/docker.sock</code>) puis redémarrez l’agent.
+                {node.dockerError ? t('L’agent n’arrive pas à joindre Docker sur cette machine : {error}', { error: node.dockerError }) : t('L’agent n’arrive pas à joindre Docker sur cette machine.')}{' '}
+                {t('Vérifiez que le socket est monté')} (<code>-v /var/run/docker.sock:/var/run/docker.sock</code>) {t('puis redémarrez l’agent.')}
               </span>
             </div>
           )}
@@ -622,20 +621,20 @@ function NodeCard({
           />
           {/* Offline, the same meters stay in place, empty, so cards keep the same layout. */}
           <div className={`meters-row ${m ? '' : 'meters-off'}`}>
-            <Meter label="CPU" pct={m?.cpuPercent ?? 0} text={m ? `${m.cpuPercent.toFixed(0)} % de ${node.cpus} cœurs` : '–'} />
+            <Meter label="CPU" pct={m?.cpuPercent ?? 0} text={m ? t('{pct} % de {n} cœurs', { pct: m.cpuPercent.toFixed(0), n: node.cpus }) : '–'} />
             <Meter label="RAM" used={m?.memoryUsedBytes ?? 0} total={node.memoryBytes} text={m ? undefined : '–'} />
-            <Meter label="Disque" used={m?.diskUsedBytes ?? 0} total={node.diskBytes} text={m ? undefined : '–'} />
+            <Meter label={t('Disque')} used={m?.diskUsedBytes ?? 0} total={node.diskBytes} text={m ? undefined : '–'} />
           </div>
           <GpuLine gpus={node.gpus} />
           <div className="tiles tiles-2">
             <div className="tile">
-              <div className="k">Apps</div>
+              <div className="k">{t('Apps')}</div>
               <div className="v">
-                {apps.length} <small>{apps.length ? `dont ${appsOnline} en ligne` : ''}</small>
+                {apps.length} <small>{apps.length ? t('dont {n} en ligne', { n: appsOnline }) : ''}</small>
               </div>
             </div>
             <div className="tile">
-              <div className="k">Conteneurs en cours</div>
+              <div className="k">{t('Conteneurs en cours')}</div>
               <div className="v">{m ? appsOnline + externalsRunning : '–'}</div>
             </div>
           </div>
@@ -643,8 +642,7 @@ function NodeCard({
             <div className="banner banner-warn">
               <span className="dot dot-warn" />
               <span>
-                Ce node reçoit ses visites directement, mais partage l’IP publique de {local.name} : elles n’y arrivent pas. Dans « Réseau… »,
-                choisissez « Relais par {local.name} » ou donnez-lui son IP publique.
+                {t('Ce node reçoit ses visites directement, mais partage l’IP publique de {name} : elles n’y arrivent pas. Dans « Réseau… », choisissez « Relais par {name} » ou donnez-lui son IP publique.', { name: local.name })}
               </span>
             </div>
           )}
@@ -657,7 +655,7 @@ function NodeCard({
               <strong>{ingressLine(node, local).title}</strong>
               <span className="muted">
                 {ingressLine(node, local).text}
-                {node.publicIp && node.ingressMode !== 'relay' && node.ingressMode !== 'tunnel' ? ` · IP publique ${node.publicIp}` : ''}
+                {node.publicIp && node.ingressMode !== 'relay' && node.ingressMode !== 'tunnel' ? ` · ${t('IP publique {ip}', { ip: node.publicIp })}` : ''}
               </span>
             </div>
           </div>
@@ -668,16 +666,16 @@ function NodeCard({
       <div className="card-actions">
         {node.state === 'pending' ? (
           <button type="button" className="btn" disabled={busy} onClick={() => run(async () => onJoin(await api.newJoinCommand(node.id)))}>
-            {node.isLocal ? 'Relancer la connexion' : 'Nouvelle commande'}
+            {node.isLocal ? t('Relancer la connexion') : t('Nouvelle commande')}
           </button>
         ) : (
           <>
             <button type="button" className="btn" onClick={onNetwork}>
-              Réseau…
+              {t('Réseau…')}
             </button>
             {node.state === 'online' && (
-              <button type="button" className="btn" onClick={() => setShowLogs(true)} title="Logs de l’agent">
-                Logs
+              <button type="button" className="btn" onClick={() => setShowLogs(true)} title={t('Logs de l’agent')}>
+                {t('Logs')}
               </button>
             )}
           </>
@@ -690,7 +688,7 @@ function NodeCard({
           onClick={() => {
             if (
               window.confirm(
-                `Retirer le node « ${node.name} » ? Son agent supprime de la machine ce que Forgeyard y a mis (conteneurs et données des apps, Traefik, réseau), puis se désinstalle. Les autres conteneurs de la machine restent.`,
+                t('Retirer le node « {name} » ? Son agent supprime de la machine ce que Forgeyard y a mis (conteneurs et données des apps, Traefik, réseau), puis se désinstalle. Les autres conteneurs de la machine restent.', { name: node.name }),
               )
             ) {
               run(async () => {
@@ -698,7 +696,7 @@ function NodeCard({
                 try {
                   const res = await api.deleteNode(node.id)
                   if (!res.cleaned) {
-                    window.alert(`Node retiré, mais ${res.detail}. Les commandes pour nettoyer la machine à la main sont dans la doc : docs/nodes/README.md, « Retirer un node ».`)
+                    window.alert(t('Node retiré, mais {detail}. Les commandes pour nettoyer la machine à la main sont dans la doc : docs/nodes/README.md, « Retirer un node ».', { detail: res.detail ?? '' }))
                   }
                 } catch (err) {
                   setRemoval(null)
@@ -711,11 +709,11 @@ function NodeCard({
             }
           }}
         >
-          {removal ? 'Retrait…' : 'Retirer'}
+          {removal ? t('Retrait…') : t('Retirer')}
         </button>
       </div>
       {showLogs && (
-        <Modal title={`Logs de l’agent · ${node.name}`} subtitle="Depuis son dernier démarrage, en direct." onClose={() => setShowLogs(false)} wide>
+        <Modal title={t('Logs de l’agent · {name}', { name: node.name })} subtitle={t('Depuis son dernier démarrage, en direct.')} onClose={() => setShowLogs(false)} wide>
           <Logs url={`/api/admin/nodes/${node.id}/logs`} />
         </Modal>
       )}
@@ -767,42 +765,42 @@ function NetworkSettings({ node, local, onClose, onSaved }: { node: Node; local?
 
   const options: { key: Ingress; title: string; text: string; hidden?: boolean }[] = isFront
     ? [
-        { key: 'traefik', title: 'Forgeyard', text: 'Traefik prend les ports 80 et 443 de cette machine et gère le HTTPS : rien à configurer.' },
-        { key: 'proxy', title: 'Mon reverse proxy', text: 'Caddy, Nginx… garde 80/443 et envoie les apps au Traefik de Forgeyard.' },
+        { key: 'traefik', title: 'Forgeyard', text: t('Traefik prend les ports 80 et 443 de cette machine et gère le HTTPS : rien à configurer.') },
+        { key: 'proxy', title: t('Mon reverse proxy'), text: t('Caddy, Nginx… garde 80/443 et envoie les apps au Traefik de Forgeyard.') },
       ]
     : [
         {
           key: 'relay',
-          title: front ? `Relais par ${front.name}` : 'Relais par la machine de Forgeyard',
+          title: front ? t('Relais par {name}', { name: front.name }) : t('Relais par la machine de Forgeyard'),
           text: front
-            ? `Sur le même réseau que ${front.name} : les visites arrivent chez lui, qui les passe à ce node par le réseau local. Rien à configurer.`
-            : 'Il faut d’abord activer la machine de Forgeyard comme node.',
+            ? t('Sur le même réseau que {name} : les visites arrivent chez lui, qui les passe à ce node par le réseau local. Rien à configurer.', { name: front.name })
+            : t('Il faut d’abord activer la machine de Forgeyard comme node.'),
         },
         {
           key: 'tunnel',
-          title: front ? `Tunnel par ${front.name}` : 'Tunnel par la machine de Forgeyard',
+          title: front ? t('Tunnel par {name}', { name: front.name }) : t('Tunnel par la machine de Forgeyard'),
           text: front
-            ? `Où qu’il soit : les visites arrivent chez ${front.name}, qui les passe à ce node par la connexion de son agent. Aucun port à ouvrir.`
-            : 'Il faut d’abord activer la machine de Forgeyard comme node.',
+            ? t('Où qu’il soit : les visites arrivent chez {name}, qui les passe à ce node par la connexion de son agent. Aucun port à ouvrir.', { name: front.name })
+            : t('Il faut d’abord activer la machine de Forgeyard comme node.'),
         },
-        { key: 'traefik', title: 'Directement', text: 'Ce node a sa propre IP publique (un VPS, une autre box) : son Traefik prend 80 et 443 et gère le HTTPS.' },
-        { key: 'proxy', title: 'Son propre reverse proxy', text: 'Un Caddy ou un Nginx devant ce node lui envoie ses apps : à configurer chez toi.' },
+        { key: 'traefik', title: t('Directement'), text: t('Ce node a sa propre IP publique (un VPS, une autre box) : son Traefik prend 80 et 443 et gère le HTTPS.') },
+        { key: 'proxy', title: t('Son propre reverse proxy'), text: t('Un Caddy ou un Nginx devant ce node lui envoie ses apps : à configurer chez toi.') },
       ]
 
   return (
     <Modal
-      title={`Réseau de « ${node.name} »`}
-      subtitle="Comment les visites de ses apps arrivent jusqu’à lui."
+      title={t('Réseau de « {name} »', { name: node.name })}
+      subtitle={t('Comment les visites de ses apps arrivent jusqu’à lui.')}
       onClose={onClose}
       onSubmit={save}
       wide
       footer={
         <>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
-            Annuler
+            {t('Annuler')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || ((mode === 'relay' || mode === 'tunnel') && !front)}>
-            Enregistrer
+            {t('Enregistrer')}
           </button>
         </>
       }
@@ -826,48 +824,44 @@ function NetworkSettings({ node, local, onClose, onSaved }: { node: Node; local?
       {mode === 'relay' && front && (
         <>
           <label className="field">
-            <span>Port de ce node pour le relais</span>
+            <span>{t('Port de ce node pour le relais')}</span>
             <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} required />
             <small>
-              {front.name} envoie les apps à <span className="mono">{node.localIp || 'l’IP locale de ce node'}:{port || '8090'}</span>, en HTTP sur le réseau
-              local. Laissez 8090 sauf s’il est déjà pris.
+              {t('{name} envoie les apps à', { name: front.name })} <span className="mono">{node.localIp || t('l’IP locale de ce node')}:{port || '8090'}</span>{t(', en HTTP sur le réseau local. Laissez 8090 sauf s’il est déjà pris.')}
             </small>
           </label>
-          <p className="hint">Le DNS des apps de ce node pointe vers {front.name}{frontIp ? ` (${frontIp})` : ''}, qui reçoit les visites et gère le HTTPS.</p>
+          <p className="hint">{t('Le DNS des apps de ce node pointe vers {name}, qui reçoit les visites et gère le HTTPS.', { name: front.name + (frontIp ? ` (${frontIp})` : '') })}</p>
         </>
       )}
       {mode === 'tunnel' && front && (
         <p className="hint">
-          Le DNS des apps de ce node pointe vers {front.name}
-          {frontIp ? ` (${frontIp})` : ''}, qui reçoit les visites et gère le HTTPS, puis les passe à Forgeyard, qui les envoie à ce node par la
-          connexion de son agent.
+          {t('Le DNS des apps de ce node pointe vers {name}, qui reçoit les visites et gère le HTTPS, puis les passe à Forgeyard, qui les envoie à ce node par la connexion de son agent.', { name: front.name + (frontIp ? ` (${frontIp})` : '') })}
         </p>
       )}
       {mode === 'traefik' && !isFront && sameIpAsFront && (
         <div className="banner banner-warn">
           <span className="dot dot-warn" />
           <span>
-            Sans IP publique à lui, ce node partage celle de {front!.name} : la box n’envoie 80 et 443 qu’à une seule machine, et les visites
-            n’arriveraient pas ici. Indiquez son IP publique, ou choisissez « Relais par {front!.name} ».
+            {t('Sans IP publique à lui, ce node partage celle de {name} : la box n’envoie 80 et 443 qu’à une seule machine, et les visites n’arriveraient pas ici. Indiquez son IP publique, ou choisissez « Relais par {name} ».', { name: front!.name })}
           </span>
         </div>
       )}
       {mode === 'proxy' && (
         <>
           <label className="field">
-            <span>Port d’entrée HTTP</span>
+            <span>{t('Port d’entrée HTTP')}</span>
             <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} required />
-            <small>Le port de cette machine où ton reverse proxy envoie les apps. Laissez 8090 sauf s’il est déjà pris.</small>
+            <small>{t('Le port de cette machine où ton reverse proxy envoie les apps. Laissez 8090 sauf s’il est déjà pris.')}</small>
           </label>
           <ProxySnippet domain={domain} port={Number(port) || 8090} detectedIp={node.localIp} />
         </>
       )}
       {mode !== 'relay' && mode !== 'tunnel' && (
         <label className="field">
-          <span>IP publique de ce node</span>
-          <input value={ip} onChange={(e) => setIp(e.target.value)} placeholder={defaultIp ? `${defaultIp} (celle de Réglages › Domaine)` : 'Celle de Réglages › Domaine'} />
+          <span>{t('IP publique de ce node')}</span>
+          <input value={ip} onChange={(e) => setIp(e.target.value)} placeholder={defaultIp ? t('{ip} (celle de Réglages › Domaine)', { ip: defaultIp }) : t('Celle de Réglages › Domaine')} />
           <small>
-            L’IP vers laquelle Forgeyard fait pointer le DNS des apps de ce node. Vide : celle de Réglages › Domaine
+            {t('L’IP vers laquelle Forgeyard fait pointer le DNS des apps de ce node. Vide : celle de Réglages › Domaine')}
             {defaultIp ? ` (${defaultIp})` : ''}.
           </small>
         </label>
@@ -881,13 +875,13 @@ function NetworkSettings({ node, local, onClose, onSaved }: { node: Node; local?
 function ingressLine(node: Node, local?: Node): { title: string; text: string } {
   switch (node.ingressMode) {
     case 'relay':
-      return { title: `Relayé par ${local?.name ?? 'la machine de Forgeyard'}`, text: `Apps reçues sur le port ${node.ingressHttpPort}, par le réseau local` }
+      return { title: t('Relayé par {name}', { name: local?.name ?? t('la machine de Forgeyard') }), text: t('Apps reçues sur le port {port}, par le réseau local', { port: node.ingressHttpPort }) }
     case 'tunnel':
-      return { title: `Tunnel par ${local?.name ?? 'la machine de Forgeyard'}`, text: 'Apps reçues par la connexion de son agent, sans port ouvert' }
+      return { title: t('Tunnel par {name}', { name: local?.name ?? t('la machine de Forgeyard') }), text: t('Apps reçues par la connexion de son agent, sans port ouvert') }
     case 'proxy':
-      return { title: 'Derrière son reverse proxy', text: `Apps reçues sur le port ${node.ingressHttpPort}` }
+      return { title: t('Derrière son reverse proxy'), text: t('Apps reçues sur le port {port}', { port: node.ingressHttpPort }) }
   }
-  return { title: node.isLocal ? 'Forgeyard gère les ports 80 et 443' : 'Reçoit ses visites directement', text: 'HTTPS automatique' }
+  return { title: node.isLocal ? t('Forgeyard gère les ports 80 et 443') : t('Reçoit ses visites directement'), text: t('HTTPS automatique') }
 }
 
 /** The commit as people read it. */
@@ -898,23 +892,23 @@ function shortVersion(v: string): string {
 /** The agent's version against the server's, with its update. */
 function AgentLine({ node, busy, onUpdate }: { node: Node; busy: boolean; onUpdate: () => void }) {
   if (node.state === 'offline' && node.updating) {
-    return <p className="agent-line text-warn">L’agent redémarre avec sa nouvelle version : il revient dans un instant.</p>
+    return <p className="agent-line text-warn">{t('L’agent redémarre avec sa nouvelle version : il revient dans un instant.')}</p>
   }
   if (node.state !== 'online') return null
   let status: ReactNode
-  if (node.updating) status = <span className="text-warn">{node.updateStep === 'restart' ? 'redémarrage avec la nouvelle version…' : 'téléchargement de la nouvelle version…'}</span>
-  else if (!node.agentOutdated) status = <span className="text-up">à jour</span>
+  if (node.updating) status = <span className="text-warn">{node.updateStep === 'restart' ? t('redémarrage avec la nouvelle version…') : t('téléchargement de la nouvelle version…')}</span>
+  else if (!node.agentOutdated) status = <span className="text-up">{t('à jour')}</span>
   else if (node.selfUpdate)
     status = (
       <button type="button" className="link-button" disabled={busy} onClick={onUpdate}>
-        Mettre à jour
+        {t('Mettre à jour')}
       </button>
     )
-  else status = <span className="muted">{node.isLocal ? 'se met à jour avec docker compose' : 'à mettre à jour à la main'}</span>
+  else status = <span className="muted">{node.isLocal ? t('se met à jour avec docker compose') : t('à mettre à jour à la main')}</span>
   return (
     <p className="agent-line muted">
       Agent {shortVersion(node.agentVersion)} · {status}
-      {node.updateError && <span className="error agent-error">Échec de la mise à jour : {node.updateError}</span>}
+      {node.updateError && <span className="error agent-error">{t('Échec de la mise à jour : {error}', { error: node.updateError })}</span>}
     </p>
   )
 }
@@ -926,10 +920,10 @@ function GpuLine({ gpus }: { gpus?: Node['gpus'] }) {
     gpus.status === 'ok'
       ? gpus.gpus.length
         ? gpus.gpus.map((g) => `${g.name}${g.memoryBytes ? ` · ${formatBytes(g.memoryBytes)}` : ''}`).join(', ')
-        : 'disponibles (non listés)'
+        : t('disponibles (non listés)')
       : gpus.status === 'unsupported'
-        ? 'aucun utilisable par Docker'
-        : 'vérification impossible'
+        ? t('aucun utilisable par Docker')
+        : t('vérification impossible')
   return (
     <p className={`gpu-line ${gpus.status === 'ok' ? '' : 'muted'}`} title={gpus.error}>
       <strong>GPU</strong> {text}

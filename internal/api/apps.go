@@ -1169,8 +1169,13 @@ func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request, lines <-chan
 		Stderr bool   `json:"stderr,omitempty"`
 		End    bool   `json:"end,omitempty"`
 	}
+	lang := requestLang(r)
 	for line := range lines {
-		raw, _ := json.Marshal(event{Text: line.GetText(), Stderr: line.GetStderr(), End: line.GetEnd()})
+		text := line.GetText()
+		if line.GetEnd() {
+			text = tr(lang, text) // why the stream ended, written by the agent in French
+		}
+		raw, _ := json.Marshal(event{Text: text, Stderr: line.GetStderr(), End: line.GetEnd()})
 		fmt.Fprintf(w, "data: %s\n\n", raw)
 		if flusher != nil {
 			flusher.Flush()

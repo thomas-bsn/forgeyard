@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage, type Account, type AccountRequest, type App, type User } from './api'
 import { Avatar, Modal } from './ui'
+import { formatDate, formatDateTime, t } from './i18n'
 
-const roleLabels: Record<Account['role'], string> = { superadmin: 'superadmin', admin: 'admin', user: 'utilisateur' }
+const roleLabels = (): Record<Account['role'], string> => ({ superadmin: t('superadmin'), admin: t('admin'), user: t('utilisateur') })
 
 /** Accounts and the requests waiting for an answer. */
 export default function Users({ me, onRequestsChange }: { me: User; onRequestsChange: (n: number) => void }) {
@@ -35,9 +36,9 @@ export default function Users({ me, onRequestsChange }: { me: User; onRequestsCh
     <div className="section">
       <div className="toolbar">
         <h1 className="toolbar-title">
-          Membres{' '}
+          {t('Membres')}{' '}
           <span className="muted">
-            {users?.length ?? 0} compte{(users?.length ?? 0) > 1 ? 's' : ''}
+            {(users?.length ?? 0) > 1 ? t('{n} comptes', { n: users?.length ?? 0 }) : t('{n} compte', { n: users?.length ?? 0 })}
           </span>
         </h1>
       </div>
@@ -46,7 +47,7 @@ export default function Users({ me, onRequestsChange }: { me: User; onRequestsCh
       {requests.length > 0 && (
         <section className="panel requests-panel">
           <h2>
-            Demandes en attente <span className="text-warn">{requests.length}</span>
+            {t('Demandes en attente')} <span className="text-warn">{requests.length}</span>
           </h2>
           {requests.map((r) => (
             <RequestRow key={r.id} request={r} onDone={load} />
@@ -59,13 +60,13 @@ export default function Users({ me, onRequestsChange }: { me: User; onRequestsCh
           <table className="data-table">
             <thead>
               <tr>
-                <th>Compte</th>
-                <th>Connexion</th>
-                <th>Rôle</th>
-                <th>Apps</th>
-                <th>État</th>
+                <th>{t('Compte')}</th>
+                <th>{t('Connexion')}</th>
+                <th>{t('Rôle')}</th>
+                <th>{t('Apps')}</th>
+                <th>{t('État')}</th>
                 <th>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t('Actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -82,19 +83,19 @@ export default function Users({ me, onRequestsChange }: { me: User; onRequestsCh
                         </a>
                       </span>
                     </td>
-                    <td>{u.method === 'discord' ? 'Discord' : 'Mot de passe'}</td>
+                    <td>{u.method === 'discord' ? 'Discord' : t('Mot de passe')}</td>
                     <td>
-                      <span className={`badge ${u.role === 'superadmin' ? 'badge-accent' : ''}`}>{roleLabels[u.role]}</span>
+                      <span className={`badge ${u.role === 'superadmin' ? 'badge-accent' : ''}`}>{roleLabels()[u.role]}</span>
                     </td>
                     <td>{u.appCount}</td>
-                    <td>{u.disabled ? <span className="muted">Désactivé</span> : u.appsSuspended ? <span className="text-warn">Apps suspendues</span> : <span className="text-up">Actif</span>}</td>
+                    <td>{u.disabled ? <span className="muted">{t('Désactivé')}</span> : u.appsSuspended ? <span className="text-warn">{t('Apps suspendues')}</span> : <span className="text-up">{t('Actif')}</span>}</td>
                     <td className="cell-actions">
                       {editable ? (
                         <button type="button" className="btn btn-small" onClick={() => setManaging(u.id)}>
-                          Gérer…
+                          {t('Gérer…')}
                         </button>
                       ) : (
-                        <span className="muted">{u.id === me.id ? 'vous' : ''}</span>
+                        <span className="muted">{u.id === me.id ? t('vous') : ''}</span>
                       )}
                     </td>
                   </tr>
@@ -141,28 +142,28 @@ function RequestRow({ request, onDone }: { request: AccountRequest; onDone: () =
         <strong>{request.displayName}</strong>
         <p className="muted">
           @{request.username}
-          {request.email ? ` · ${request.email}` : ''} · {new Date(request.createdAt * 1000).toLocaleString('fr-FR')}
+          {request.email ? ` · ${request.email}` : ''} · {formatDateTime(request.createdAt)}
         </p>
         {error && <p className="error">{error}</p>}
       </div>
       <div className="row-actions">
-        <select value={role} onChange={(e) => setRole(e.target.value as 'user' | 'admin')} aria-label="Rôle" disabled={busy}>
-          <option value="user">Utilisateur</option>
-          <option value="admin">Admin</option>
+        <select value={role} onChange={(e) => setRole(e.target.value as 'user' | 'admin')} aria-label={t('Rôle')} disabled={busy}>
+          <option value="user">{t('Utilisateur')}</option>
+          <option value="admin">{t('Admin')}</option>
         </select>
         <button type="button" className="btn btn-success" disabled={busy} onClick={() => run(() => api.acceptRequest(request.id, role))}>
-          Accepter
+          {t('Accepter')}
         </button>
         <button
           type="button"
           className="btn"
           disabled={busy}
           onClick={() => {
-            const reason = window.prompt('Motif du refus (facultatif) :')
+            const reason = window.prompt(t('Motif du refus (facultatif) :'))
             if (reason !== null) run(() => api.refuseRequest(request.id, reason))
           }}
         >
-          Refuser
+          {t('Refuser')}
         </button>
       </div>
     </div>
@@ -195,26 +196,26 @@ function ManageUser({ user, apps, onClose, onChanged }: { user: Account; apps: A
           {user.displayName}
         </span>
       }
-      subtitle={`${user.method === 'discord' ? 'Discord' : 'Identifiant et mot de passe'} · inscrit le ${new Date(user.createdAt * 1000).toLocaleDateString('fr-FR')}`}
+      subtitle={`${user.method === 'discord' ? 'Discord' : t('Identifiant et mot de passe')} · ${t('inscrit le {date}', { date: formatDate(user.createdAt) })}`}
       onClose={onClose}
       footer={
         <button type="button" className="btn btn-primary" onClick={onClose}>
-          Fermer
+          {t('Fermer')}
         </button>
       }
     >
       <label className="field">
-        <span>Rôle</span>
+        <span>{t('Rôle')}</span>
         <select value={user.role} disabled={busy} onChange={(e) => run(() => api.updateUser(user.id, { role: e.target.value as 'user' | 'admin' }))}>
-          <option value="user">Utilisateur : ses propres apps</option>
-          <option value="admin">Admin : toutes les apps, les nodes et les comptes</option>
+          <option value="user">{t('Utilisateur : ses propres apps')}</option>
+          <option value="admin">{t('Admin : toutes les apps, les nodes et les comptes')}</option>
         </select>
       </label>
 
       <div className="field">
-        <span>Ses apps</span>
+        <span>{t('Ses apps')}</span>
         {apps.length === 0 ? (
-          <p className="muted">Aucune app.</p>
+          <p className="muted">{t('Aucune app.')}</p>
         ) : (
           <div className="mini-list">
             {apps.map((a) => (
@@ -233,42 +234,42 @@ function ManageUser({ user, apps, onClose, onChanged }: { user: Account; apps: A
       <div className="danger-zone">
         <div className="danger-row">
           <div>
-            <strong>{user.appsSuspended ? 'Apps suspendues' : 'Suspendre ses apps'}</strong>
+            <strong>{user.appsSuspended ? t('Apps suspendues') : t('Suspendre ses apps')}</strong>
             <small className="muted">
               {user.appsSuspended
-                ? 'Ses apps restent arrêtées et ne peuvent pas être relancées. Réactiver ne les redémarre pas.'
-                : 'Arrête toutes ses apps. Il peut encore se connecter mais pas les relancer.'}
+                ? t('Ses apps restent arrêtées et ne peuvent pas être relancées. Réactiver ne les redémarre pas.')
+                : t('Arrête toutes ses apps. Il peut encore se connecter mais pas les relancer.')}
             </small>
           </div>
           <button type="button" className="btn" disabled={busy} onClick={() => run(() => api.updateUser(user.id, { appsSuspended: !user.appsSuspended }))}>
-            {user.appsSuspended ? 'Réactiver' : 'Suspendre'}
+            {user.appsSuspended ? t('Réactiver') : t('Suspendre')}
           </button>
         </div>
         <div className="danger-row">
           <div>
-            <strong>{user.disabled ? 'Compte désactivé' : 'Désactiver le compte'}</strong>
-            <small className="muted">{user.disabled ? 'Il ne peut plus se connecter.' : 'Le déconnecte et bloque ses connexions. Réversible.'}</small>
+            <strong>{user.disabled ? t('Compte désactivé') : t('Désactiver le compte')}</strong>
+            <small className="muted">{user.disabled ? t('Il ne peut plus se connecter.') : t('Le déconnecte et bloque ses connexions. Réversible.')}</small>
           </div>
           <button type="button" className="btn" disabled={busy} onClick={() => run(() => api.updateUser(user.id, { disabled: !user.disabled }))}>
-            {user.disabled ? 'Réactiver' : 'Désactiver'}
+            {user.disabled ? t('Réactiver') : t('Désactiver')}
           </button>
         </div>
         <div className="danger-row">
           <div>
-            <strong className="text-down">Supprimer le compte</strong>
-            <small className="muted">Supprime aussi ses apps, leurs conteneurs et leurs DNS.</small>
+            <strong className="text-down">{t('Supprimer le compte')}</strong>
+            <small className="muted">{t('Supprime aussi ses apps, leurs conteneurs et leurs DNS.')}</small>
           </div>
           <button
             type="button"
             className="btn btn-danger"
             disabled={busy}
             onClick={() => {
-              if (window.confirm(`Supprimer le compte « ${user.displayName} » et ses ${apps.length} app(s) ? C’est définitif.`)) {
+              if (window.confirm(t('Supprimer le compte « {name} » et ses {n} app(s) ? C’est définitif.', { name: user.displayName, n: apps.length }))) {
                 run(() => api.deleteUser(user.id), true)
               }
             }}
           >
-            Supprimer…
+            {t('Supprimer…')}
           </button>
         </div>
       </div>

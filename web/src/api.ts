@@ -1,3 +1,5 @@
+import { lang, t } from './i18n'
+
 export type Role = 'superadmin' | 'admin' | 'user'
 
 export type User = {
@@ -547,12 +549,13 @@ export class ApiError extends Error {
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    // The server answers its errors in the UI's language.
+    headers: body === undefined ? { 'Accept-Language': lang() } : { 'Content-Type': 'application/json', 'Accept-Language': lang() },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!res.ok) {
     const data = await res.json().catch(() => null)
-    throw new ApiError(res.status, data?.error ?? `Erreur ${res.status}`, data?.errors)
+    throw new ApiError(res.status, data?.error ?? t('Erreur {status}', { status: res.status }), data?.errors)
   }
   // Some answers have no body (204, or 202 for an action the node carries out later).
   const text = await res.text()

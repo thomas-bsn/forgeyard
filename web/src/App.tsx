@@ -4,6 +4,7 @@ import Setup from './Setup'
 import Login from './Login'
 import Dashboard from './Dashboard'
 import { setFavicon } from './ui'
+import { t } from './i18n'
 
 type State =
   | { kind: 'loading' }
@@ -64,7 +65,7 @@ export default function App() {
         <div className="auth-screen">
           <div className="banner banner-down">
             <span className="dot dot-down" />
-            Impossible de joindre le serveur : {state.message}
+            {t('Impossible de joindre le serveur : {message}', { message: state.message })}
           </div>
         </div>
       )

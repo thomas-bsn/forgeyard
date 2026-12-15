@@ -1,25 +1,27 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage, type Instance } from './api'
 import { DiscordIcon, Logo, ThemeToggle } from './ui'
+import { t } from './i18n'
 
-const authMessages: Record<string, { tone: 'warn' | 'down'; title: string; text: string }> = {
+// A function, so the texts follow the language chosen after the module loaded.
+const authMessages = (): Record<string, { tone: 'warn' | 'down'; title: string; text: string }> => ({
   pending: {
     tone: 'warn',
-    title: 'Demande en attente',
-    text: 'Un admin doit valider votre compte. Revenez vous connecter plus tard.',
+    title: t('Demande en attente'),
+    text: t('Un admin doit valider votre compte. Revenez vous connecter plus tard.'),
   },
-  refused: { tone: 'down', title: 'Demande refusée', text: "Un admin a refusé l'accès à ce compte Discord." },
-  disabled: { tone: 'down', title: 'Compte désactivé', text: 'Contactez un admin de cette instance.' },
-  cancelled: { tone: 'warn', title: 'Connexion annulée', text: "Vous avez refusé l'autorisation sur Discord." },
-  expired: { tone: 'warn', title: 'Connexion expirée', text: 'Recommencez la connexion avec Discord.' },
-  unavailable: { tone: 'warn', title: 'Discord indisponible', text: "La connexion Discord n'est pas configurée sur cette instance." },
-  error: { tone: 'down', title: 'Échec de la connexion Discord', text: 'Réessayez. Si ça persiste, prévenez un admin.' },
+  refused: { tone: 'down', title: t('Demande refusée'), text: t("Un admin a refusé l'accès à ce compte Discord.") },
+  disabled: { tone: 'down', title: t('Compte désactivé'), text: t('Contactez un admin de cette instance.') },
+  cancelled: { tone: 'warn', title: t('Connexion annulée'), text: t("Vous avez refusé l'autorisation sur Discord.") },
+  expired: { tone: 'warn', title: t('Connexion expirée'), text: t('Recommencez la connexion avec Discord.') },
+  unavailable: { tone: 'warn', title: t('Discord indisponible'), text: t("La connexion Discord n'est pas configurée sur cette instance.") },
+  error: { tone: 'down', title: t('Échec de la connexion Discord'), text: t('Réessayez. Si ça persiste, prévenez un admin.') },
   'link-invalid': {
     tone: 'down',
-    title: 'Lien de connexion invalide',
-    text: "Il a expiré ou a déjà servi. Relancez la commande admin-login sur le serveur.",
+    title: t('Lien de connexion invalide'),
+    text: t('Il a expiré ou a déjà servi. Relancez la commande admin-login sur le serveur.'),
   },
-}
+})
 
 export default function Login({
   instance,
@@ -36,7 +38,7 @@ export default function Login({
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const message = authStatus ? authMessages[authStatus] : undefined
+  const message = authStatus ? authMessages()[authStatus] : undefined
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -54,7 +56,7 @@ export default function Login({
   return (
     <div className="login-screen">
       <div className="login-column">
-        <svg className="login-art" viewBox="0 0 320 186" role="img" aria-label="Un serveur avec ses apps">
+        <svg className="login-art" viewBox="0 0 320 186" role="img" aria-label={t('Un serveur avec ses apps')}>
           <polygon points="160,60 280,120 160,180 40,120" className="login-art-platform" />
           <polygon points="160,45 188,59 160,73 132,59" fill="#a5b4fc" />
           <polygon points="132,59 160,73 160,109 132,95" fill="#818cf8" />
@@ -73,7 +75,7 @@ export default function Login({
               <Logo size={30} src={instance.iconUrl} />
               {instance.name}
             </div>
-            <p className="muted">Vos apps, sur vos machines.</p>
+            <p className="muted">{t('Vos apps, sur vos machines.')}</p>
           </div>
 
           {message && (
@@ -88,37 +90,37 @@ export default function Login({
           {instance.discordEnabled && (
             <a className="btn btn-discord btn-block login-discord" href="/api/auth/discord">
               <DiscordIcon />
-              Continuer avec Discord
+              {t('Continuer avec Discord')}
             </a>
           )}
 
           {!passwordLogin ? null : showPassword ? (
             <>
-              {instance.discordEnabled && <div className="separator">ou avec un identifiant</div>}
+              {instance.discordEnabled && <div className="separator">{t('ou avec un identifiant')}</div>}
               <label className="field">
-                <span>Identifiant</span>
+                <span>{t('Identifiant')}</span>
                 <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus />
               </label>
               <label className="field">
-                <span>Mot de passe</span>
+                <span>{t('Mot de passe')}</span>
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
               </label>
               {error && <p className="error">{error}</p>}
               <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-                {busy ? 'Connexion…' : 'Se connecter'}
+                {busy ? t('Connexion…') : t('Se connecter')}
               </button>
             </>
           ) : (
             <button type="button" className="btn btn-block login-secondary" onClick={() => setShowPassword(true)}>
-              Utiliser un identifiant
+              {t('Utiliser un identifiant')}
             </button>
           )}
 
-          {instance.discordEnabled && <p className="login-hint">Nouveau ? Connectez-vous avec Discord : un admin validera votre accès.</p>}
+          {instance.discordEnabled && <p className="login-hint">{t('Nouveau ? Connectez-vous avec Discord : un admin validera votre accès.')}</p>}
         </form>
 
         <div className="login-footer">
-          <span>Propulsé par Forgeyard · open source</span>
+          <span>{t('Propulsé par Forgeyard · open source')}</span>
           <ThemeToggle />
         </div>
       </div>

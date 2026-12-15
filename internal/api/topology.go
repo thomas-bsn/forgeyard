@@ -386,6 +386,7 @@ func (s *Server) handleAppNetwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	steps, issues := t.appPath(ctx, a, true)
+	trPath(requestLang(r), steps, issues)
 	out := appNetworkResponse{Kind: a.Kind, Steps: steps, Issues: issues, CheckedAt: time.Now().Unix(),
 		Networks: []topoEndpoint{}, Neighbors: []string{}, Listening: t.listening(a), Published: []topoPort{}}
 	if out.Issues == nil {
@@ -487,6 +488,7 @@ func (s *Server) handleAppProbe(w http.ResponseWriter, r *http.Request) {
 		out.Status = resp.StatusCode
 		out.OK = resp.StatusCode < 500 && resp.StatusCode != http.StatusNotFound
 	}
+	out.Error = tr(requestLang(r), out.Error)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -624,6 +626,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 						tc.State = st.Status.GetState()
 					}
 					steps, diags := t.appPath(ctx, a, false)
+					trPath(requestLang(r), steps, diags)
 					tc.Steps = steps
 					if len(diags) > 0 {
 						d := diags[0]
@@ -631,7 +634,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				if tc.Role == "traefik" && tc.State != "running" {
-					tc.Issue = &diagnosis{Level: "error", Message: "Traefik ne tourne pas : aucune app de ce node n'est joignable."}
+					tc.Issue = &diagnosis{Level: "error", Message: tr(requestLang(r), "Traefik ne tourne pas : aucune app de ce node n'est joignable.")}
 				}
 				tn.Containers = append(tn.Containers, tc)
 			}

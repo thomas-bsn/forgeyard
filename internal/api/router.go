@@ -286,7 +286,7 @@ func (s *Server) Handler(webFS fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/admin/settings/login", s.requireSuperadmin(s.handleGetLoginSettings))
 	mux.HandleFunc("PUT /api/admin/settings/login", s.requireSuperadmin(s.handlePutLoginSettings))
 	mux.Handle("/", spaHandler(webFS))
-	return s.tunnelIngress(s.realClient(requireJSONForWrites(mux)))
+	return s.tunnelIngress(s.realClient(withLang(requireJSONForWrites(mux))))
 }
 
 // spaHandler serves static files and falls back to index.html so client-side routes work.
