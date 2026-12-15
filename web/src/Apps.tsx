@@ -5,6 +5,7 @@ import { ImageCropper } from './Cropper'
 import { ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
 import { AppNetworkTab } from './Network'
 import Access, { RoleBadge } from './Access'
+import { formatDateTime, formatNumber, formatTime, t } from './i18n'
 // xterm.js is large: it loads only when a terminal opens.
 const Terminal = lazy(() => import('./Terminal'))
 
@@ -13,22 +14,23 @@ const USAGE_POLL_MS = 15000
 
 /** What a state is called and how it is coloured, everywhere an app is shown. */
 export const stateLabels: Record<AppState, { label: string; tone: 'up' | 'warn' | 'down' | '' }> = {
-  pending: { label: 'En attente', tone: '' },
-  pulling: { label: 'Téléchargement de l’image…', tone: 'warn' },
-  building: { label: 'Construction de l’image…', tone: 'warn' },
-  creating: { label: 'Démarrage…', tone: 'warn' },
-  deploying: { label: 'Mise à jour sans coupure…', tone: 'warn' },
-  running: { label: 'En ligne', tone: 'up' },
-  restarting: { label: 'Redémarre en boucle', tone: 'down' },
-  stopped: { label: 'Arrêtée', tone: '' },
-  finished: { label: 'Terminée', tone: '' },
-  exited: { label: 'Plantée', tone: 'down' },
-  error: { label: 'Erreur', tone: 'down' },
-  'node-offline': { label: 'Node hors ligne', tone: 'down' },
-  waiting: { label: 'En attente de ses dépendances', tone: 'warn' },
-  blocked: { label: 'Bloquée', tone: 'down' },
-  completed: { label: 'Job terminé', tone: 'up' },
-  failed: { label: 'Job en échec', tone: 'down' },
+  // Getters: read in the current language at each use, not frozen at module load.
+  pending: { get label() { return t('En attente') }, tone: '' },
+  pulling: { get label() { return t('Téléchargement de l’image…') }, tone: 'warn' },
+  building: { get label() { return t('Construction de l’image…') }, tone: 'warn' },
+  creating: { get label() { return t('Démarrage…') }, tone: 'warn' },
+  deploying: { get label() { return t('Mise à jour sans coupure…') }, tone: 'warn' },
+  running: { get label() { return t('En ligne') }, tone: 'up' },
+  restarting: { get label() { return t('Redémarre en boucle') }, tone: 'down' },
+  stopped: { get label() { return t('Arrêtée') }, tone: '' },
+  finished: { get label() { return t('Terminée') }, tone: '' },
+  exited: { get label() { return t('Plantée') }, tone: 'down' },
+  error: { get label() { return t('Erreur') }, tone: 'down' },
+  'node-offline': { get label() { return t('Node hors ligne') }, tone: 'down' },
+  waiting: { get label() { return t('En attente de ses dépendances') }, tone: 'warn' },
+  blocked: { get label() { return t('Bloquée') }, tone: 'down' },
+  completed: { get label() { return t('Job terminé') }, tone: 'up' },
+  failed: { get label() { return t('Job en échec') }, tone: 'down' },
 }
 
 export function appTone(a: App): 'up' | 'warn' | 'down' | '' {
@@ -37,13 +39,13 @@ export function appTone(a: App): 'up' | 'warn' | 'down' | '' {
 }
 
 export function stateText(a: App): string {
-  if (a.crashSuspended && !a.running) return 'Suspendue (crashs)'
+  if (a.crashSuspended && !a.running) return t('Suspendue (crashs)')
   const base = stateLabels[a.state]?.label ?? a.state
   if (a.state === 'exited' || a.state === 'restarting' || a.state === 'failed') {
-    if (a.oomKilled) return `${base} : manque de mémoire`
-    if (a.exitCode) return `${base} (code ${a.exitCode})`
+    if (a.oomKilled) return t('{state} : manque de mémoire', { state: base })
+    if (a.exitCode) return t('{state} (code {code})', { state: base, code: a.exitCode })
   }
-  if (a.suspended && !a.running) return 'Suspendue'
+  if (a.suspended && !a.running) return t('Suspendue')
   return base
 }
 
@@ -56,14 +58,14 @@ const containerTones: Record<string, 'up' | 'warn' | 'down' | ''> = {
   dead: 'down',
 }
 
-const containerLabels: Record<string, string> = {
-  running: 'En ligne',
-  restarting: 'Redémarre en boucle',
-  paused: 'En pause',
-  created: 'Créé',
-  exited: 'Arrêté',
-  dead: 'Mort',
-}
+const containerLabels = (): Record<string, string> => ({
+  running: t('En ligne'),
+  restarting: t('Redémarre en boucle'),
+  paused: t('En pause'),
+  created: t('Créé'),
+  exited: t('Arrêté'),
+  dead: t('Mort'),
+})
 
 export function Dot({ tone }: { tone: string }) {
   return <span className={`dot ${tone ? `dot-${tone}` : ''} ${tone === 'warn' ? 'dot-spin' : ''}`} />
@@ -131,13 +133,13 @@ export default function Apps({
   if (route[0] === 'apps' && route[1]) {
     const app = apps?.find((a) => a.id === Number(route[1]))
     if (!apps) return null
-    if (!app) return <NotFound what="Cette app n’existe plus." go={go} />
+    if (!app) return <NotFound what={t('Cette app n’existe plus.')} go={go} />
     return <AppDetail key={app.id + (route[2] ?? '')} app={app} admin={admin} superadmin={superadmin} userId={userId} nodes={nodes} onChange={load} go={go} openTab={route[2] === 'network' ? 'network' : undefined} />
   }
   if (route[0] === 'containers' && route[2]) {
     const c = containers.find((x) => x.nodeId === Number(route[1]) && x.id === route[2])
     if (!apps) return null
-    if (!c) return <NotFound what="Ce conteneur n’existe plus, ou son node est hors ligne." go={go} />
+    if (!c) return <NotFound what={t('Ce conteneur n’existe plus, ou son node est hors ligne.')} go={go} />
     return <ContainerDetail container={c} superadmin={superadmin} onChange={load} go={go} />
   }
   return <AppList apps={apps} nodes={nodes} containers={containers} projects={projects} admin={admin} superadmin={superadmin} error={error} onChange={load} go={go} />
@@ -148,7 +150,7 @@ function NotFound({ what, go }: { what: string; go: (path: string) => void }) {
     <div className="empty-state">
       <strong>{what}</strong>
       <button type="button" className="btn" onClick={() => go('apps')}>
-        ← Retour aux apps
+        {t('← Retour aux apps')}
       </button>
     </div>
   )
@@ -166,7 +168,7 @@ function ProjectPage({ id, go }: { id: number; go: (path: string) => void }) {
     setError('')
     api.stack(id).then(setStack, (err) => setError(errorMessage(err)))
   }, [id])
-  if (error) return <NotFound what="Ce projet n’existe plus." go={go} />
+  if (error) return <NotFound what={t('Ce projet n’existe plus.')} go={go} />
   if (!stack) return null
   return <ProjectDetail stack={stack} onChange={() => {}} go={go} readOnly />
 }
@@ -187,8 +189,8 @@ function containerTone(c: Container): 'up' | 'warn' | 'down' | '' {
 
 function containerText(c: Container): string {
   const code = exitCode(c)
-  if (c.state === 'exited' && code !== 0) return `Planté (code ${code})`
-  return containerLabels[c.state] ?? c.state
+  if (c.state === 'exited' && code !== 0) return t('Planté (code {code})', { code })
+  return containerLabels()[c.state] ?? c.state
 }
 
 /** One entry of the list: a Forgeyard app or an external container, with what the filters need. */
@@ -289,7 +291,7 @@ function AppList({
 
   const newApp = (
     <button type="button" className="btn btn-primary" onClick={() => setCreating('image')}>
-      + Nouvelle app
+      {t('+ Nouvelle app')}
     </button>
   )
 
@@ -299,14 +301,14 @@ function AppList({
         <circle cx="11" cy="11" r="7" />
         <path d="m20 20-3.5-3.5" />
       </svg>
-      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher" aria-label="Rechercher une app" />
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Rechercher')} aria-label={t('Rechercher une app')} />
     </label>
   )
   // What the list shows besides Forgeyard's own apps and projects: one menu, only when there is a choice.
   const shownKinds = [
-    ['forgeyard', 'Apps et projets', inNode.filter((i) => !i.external).length],
-    ...(inNode.some((i) => i.project) ? ([['apps', 'Apps seules', inNode.filter((i) => i.app).length], ['projects', 'Projets', inNode.filter((i) => i.project).length]] as const) : []),
-    ...(admin && inNode.some((i) => i.external) ? ([['external', 'Conteneurs externes', inNode.filter((i) => i.external).length], ['all', 'Tout', inNode.length]] as const) : []),
+    ['forgeyard', t('Apps et projets'), inNode.filter((i) => !i.external).length],
+    ...(inNode.some((i) => i.project) ? ([['apps', t('Apps seules'), inNode.filter((i) => i.app).length], ['projects', t('Projets'), inNode.filter((i) => i.project).length]] as const) : []),
+    ...(admin && inNode.some((i) => i.external) ? ([['external', t('Conteneurs externes'), inNode.filter((i) => i.external).length], ['all', t('Tout'), inNode.length]] as const) : []),
   ] as const
   const shownKind = kind === 'external' ? 'external' : kind === 'all' ? 'all' : only === 'apps' ? 'apps' : only === 'projects' ? 'projects' : 'forgeyard'
   const pickKind = (v: string) => {
@@ -315,7 +317,7 @@ function AppList({
   }
   const typeFilters =
     shownKinds.length > 1 ? (
-      <select className="kind-select" aria-label="Afficher" value={shownKind} onChange={(e) => pickKind(e.target.value)}>
+      <select className="kind-select" aria-label={t('Afficher')} value={shownKind} onChange={(e) => pickKind(e.target.value)}>
         {shownKinds.map(([value, label, n]) => (
           <option key={value} value={value}>
             {label} ({n})
@@ -328,11 +330,11 @@ function AppList({
       <div className="empty-state">
         {all.length === 0 ? (
           <>
-            <strong>Aucune app pour le moment</strong>
-            <span>Déployez une image Docker, par exemple nginx:alpine sur le port 80.</span>
+            <strong>{t('Aucune app pour le moment')}</strong>
+            <span>{t('Déployez une image Docker, par exemple nginx:alpine sur le port 80.')}</span>
           </>
         ) : (
-          <span>{inNode.length === 0 ? 'Aucune app sur ce node.' : 'Rien ne correspond aux filtres.'}</span>
+          <span>{inNode.length === 0 ? t('Aucune app sur ce node.') : t('Rien ne correspond aux filtres.')}</span>
         )}
       </div>
     ) : null
@@ -358,12 +360,12 @@ function AppList({
       creating && (
         <AppFormModal
           key={creating}
-          title="Nouvelle app"
+          title={t('Nouvelle app')}
           admin={admin}
           superadmin={superadmin}
           initialSource={creating}
           onCompose={() => setCreating('compose')}
-          submitLabel="Créer et démarrer"
+          submitLabel={t('Créer et démarrer')}
           onClose={() => setCreating(null)}
           onSubmit={async (input, logo, bindMounts) => {
             if (bindMounts) {
@@ -389,27 +391,27 @@ function AppList({
   const overviewSingles = shown.filter((i) => !i.project)
   const overview = (
     <div className="overview-page">
-      <div className="overview-heading"><div><h1>Apps</h1><p>Gère tes apps, projets Compose et conteneurs.</p></div>{newApp}</div>
+      <div className="overview-heading"><div><h1>Apps</h1><p>{t('Gère tes apps, projets Compose et conteneurs.')}</p></div>{newApp}</div>
       <div className="overview-filters">
         {searchBox}
-        <div className="overview-state-filters" role="group" aria-label="Filtrer par état">
-          {([['all', 'Tout'], ['up', 'En ligne'], ['problem', 'À vérifier'], ['stopped', 'Arrêtées']] as const).map(([value, label]) => (
+        <div className="overview-state-filters" role="group" aria-label={t('Filtrer par état')}>
+          {([['all', t('Tout')], ['up', t('En ligne')], ['problem', t('À vérifier')], ['stopped', t('Arrêtées')]] as const).map(([value, label]) => (
             <button key={value} type="button" className={stateFilter === value ? 'selected' : ''} aria-pressed={stateFilter === value} onClick={() => setStateFilter(value)}>{label}<span>{value === 'all' ? byKind.length : byKind.filter((i) => i.group === value).length}</span></button>
           ))}
         </div>
-        {all.some(sharedWithMe) && <button type="button" className={`chip ${sharedOnly ? 'on' : ''}`} aria-pressed={sharedOnly} onClick={() => setSharedOnly(!sharedOnly)}>Partagées avec moi</button>}
+        {all.some(sharedWithMe) && <button type="button" className={`chip ${sharedOnly ? 'on' : ''}`} aria-pressed={sharedOnly} onClick={() => setSharedOnly(!sharedOnly)}>{t('Partagées avec moi')}</button>}
         <span className="spacer" />
-        {admin && choices.length > 1 && <select aria-label="Filtrer par node" value={picked} onChange={(e) => setPicked(e.target.value)}><option value="all">Tous les nodes</option>{choices.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select>}
+        {admin && choices.length > 1 && <select aria-label={t('Filtrer par node')} value={picked} onChange={(e) => setPicked(e.target.value)}><option value="all">{t('Tous les nodes')}</option>{choices.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select>}
         {typeFilters}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {empty}
       {overviewProjects.length > 0 && <>
-        <div className="overview-section-title"><h2>Projets <span>{overviewProjects.length}</span></h2></div>
+        <div className="overview-section-title"><h2>{t('Projets')} <span>{overviewProjects.length}</span></h2></div>
         <div className="overview-project-list">{overviewProjects.map((item) => <OverviewProject key={item.key} project={item.project!} admin={admin} />)}</div>
       </>}
       {overviewSingles.length > 0 && <>
-        <div className="overview-section-title"><h2>{overviewProjects.length ? 'Apps seules' : 'Apps'} <span>{overviewSingles.length}</span></h2></div>
+        <div className="overview-section-title"><h2>{overviewProjects.length ? t('Apps seules') : t('Apps')} <span>{overviewSingles.length}</span></h2></div>
         <div className="overview-app-grid">
           {overviewSingles.map((item) => {
             const nodeName = nodes.find((n) => n.id === nodeOf(item))?.name ?? '—'
@@ -421,7 +423,7 @@ function AppList({
                 {item.app && <CpuSpark ids={item.app.running ? [item.app.id] : []} tone={item.tone} />}
                 {item.app && <WithMenu item={item} admin={admin} onChange={onChange} place="table"><span /></WithMenu>}
               </div>
-              <div className="overview-app-foot"><span className="overview-app-node" title={nodeName}>{nodeName}{item.app?.state === 'running' && item.app.cpuPercent !== undefined ? ` · ${Math.round(item.app.cpuPercent)} % CPU` : ''}</span><RoleBadge role={item.app?.role} via={item.app?.via} /><span className={`overview-status ${item.tone}`}>{itemState(item)}</span></div>
+              <div className="overview-app-foot"><span className="overview-app-node" title={nodeName}>{nodeName}{item.app?.state === 'running' && item.app.cpuPercent !== undefined ? ` · ${t('{n} % CPU', { n: Math.round(item.app.cpuPercent) })}` : ''}</span><RoleBadge role={item.app?.role} via={item.app?.via} /><span className={`overview-status ${item.tone}`}>{itemState(item)}</span></div>
             </div>
           })}
         </div>
@@ -441,7 +443,7 @@ function CpuSpark({ ids, tone }: { ids: number[]; tone: string }) {
     Promise.all(ids.map((id) => api.appUsage(id).then((u) => u.samples.map((x) => x.cpu), () => [] as number[]))).then((all) => {
       if (!live) return
       const len = Math.max(0, ...all.map((a) => a.length))
-      const sum = Array.from({ length: len }, (_, i) => all.reduce((t, a) => t + (a[a.length - len + i] ?? 0), 0))
+      const sum = Array.from({ length: len }, (_, i) => all.reduce((total, a) => total + (a[a.length - len + i] ?? 0), 0))
       const step = Math.max(1, Math.ceil(sum.length / 24))
       setPoints(sum.filter((_, i) => i % step === 0))
     })
@@ -456,8 +458,8 @@ function CpuSpark({ ids, tone }: { ids: number[]; tone: string }) {
 function OverviewProject({ project, admin }: { project: Stack; admin: boolean }) {
   const state = projectStates[project.state] ?? { label: project.state, tone: '' }
   return <a href={`#/projects/${project.id}`} className={`overview-project ${state.tone === 'down' ? 'has-error' : ''}`}>
-    <div className="overview-project-head"><ProjectLogo project={project} size={38} /><span className="overview-project-title"><strong>{project.name}</strong><small className="overview-url">{project.url?.replace(/^https?:\/\//, '') ?? `${project.services.length} services`}</small></span><CpuSpark ids={project.services.filter((x) => x.running).map((x) => x.id)} tone={state.tone} /></div>
-    <div className="overview-services">{project.services.slice(0, 8).map((service) => <span className="overview-service" key={service.id} title={`${service.image} · ${service.memoryMb} Mo`}><span className={`overview-dot ${appTone(service)}`} />{service.service}</span>)}{project.services.length > 8 && <span className="muted">+{project.services.length - 8}</span>}</div>
+    <div className="overview-project-head"><ProjectLogo project={project} size={38} /><span className="overview-project-title"><strong>{project.name}</strong><small className="overview-url">{project.url?.replace(/^https?:\/\//, '') ?? t('{n} services', { n: project.services.length })}</small></span><CpuSpark ids={project.services.filter((x) => x.running).map((x) => x.id)} tone={state.tone} /></div>
+    <div className="overview-services">{project.services.slice(0, 8).map((service) => <span className="overview-service" key={service.id} title={`${service.image} · ${service.memoryMb} ${t('Mo')}`}><span className={`overview-dot ${appTone(service)}`} />{service.service}</span>)}{project.services.length > 8 && <span className="muted">+{project.services.length - 8}</span>}</div>
     <div className="overview-app-foot"><span className="overview-app-node">{project.nodeName}{admin && project.ownerName ? ` · ${project.ownerName}` : ''}</span><RoleBadge role={project.role} /><span className={`overview-status ${state.tone}`}>{state.label}</span></div>
   </a>
 }
@@ -474,8 +476,8 @@ function itemState(i: Item): string {
 
 /** The confirmation of an app's deletion, which takes its data with it. */
 function deleteQuestion(app: App): string {
-  const data = app.volumes.length ? ` et ses données (${app.volumes.map((v) => v.path).join(', ')})` : ''
-  return `Supprimer l’app « ${app.name} » ? Son conteneur, son enregistrement DNS${data} seront supprimés.`
+  const data = app.volumes.length ? t(' et ses données ({paths})', { paths: app.volumes.map((v) => v.path).join(', ') }) : ''
+  return t('Supprimer l’app « {name} » ? Son conteneur, son enregistrement DNS{data} seront supprimés.', { name: app.name, data })
 }
 
 /** An app of the list with a "⋯" menu of its actions; external containers have none. */
@@ -515,7 +517,7 @@ function WithMenu({ item, admin, onChange, place, children }: { item: Item; admi
   return (
     <div className={`menu-wrap menu-${place}${removing ? ' node-removing app-removing' : ''}`} ref={ref}>
       {children}
-      <button type="button" className={`item-menu-btn ${open ? 'open' : ''}`} aria-label={`Actions de ${app.name}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className={`item-menu-btn ${open ? 'open' : ''}`} aria-label={t('Actions de {name}', { name: app.name })} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="2" />
           <circle cx="12" cy="12" r="2" />
@@ -526,24 +528,24 @@ function WithMenu({ item, admin, onChange, place, children }: { item: Item; admi
         <div className="item-menu" role="menu">
           {app.url && (
             <a role="menuitem" href={app.url} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
-              Ouvrir le site
+              {t('Ouvrir le site')}
             </a>
           )}
           {app.running ? (
             <button type="button" role="menuitem" onClick={act(() => api.appAction(app.id, 'stop'))}>
-              Arrêter
+              {t('Arrêter')}
             </button>
           ) : (
             <button type="button" role="menuitem" disabled={app.suspended || (!!app.bindMounts?.length && !app.bindAuthorized)} onClick={act(() => api.appAction(app.id, 'start'))}>
-              Démarrer
+              {t('Démarrer')}
             </button>
           )}
           <button type="button" role="menuitem" disabled={app.suspended || (!!app.bindMounts?.length && !app.bindAuthorized)} onClick={act(() => api.appAction(app.id, 'redeploy'))}>
-            Redéployer
+            {t('Redéployer')}
           </button>
           {app.stackId ? (
             <a role="menuitem" href={`#/projects/${app.stackId}`} onClick={() => setOpen(false)}>
-              Voir son projet
+              {t('Voir son projet')}
             </a>
           ) : null}
           {admin && !app.stackId && (
@@ -556,7 +558,7 @@ function WithMenu({ item, admin, onChange, place, children }: { item: Item; admi
                 setMoving(true)
               }}
             >
-              Changer de node…
+              {t('Changer de node…')}
             </button>
           )}
           {!app.stackId && !app.role && (
@@ -569,7 +571,7 @@ function WithMenu({ item, admin, onChange, place, children }: { item: Item; admi
                 else setOpen(false)
               }}
             >
-              Supprimer
+              {t('Supprimer')}
             </button>
           )}
         </div>
@@ -603,7 +605,7 @@ function hubLogoURL(image: string): string | undefined {
 }
 
 function nodeChoiceLabel(c: NodeChoice): string {
-  return `${c.name} · ${formatBytes(c.freeMemoryBytes)} libres · ${c.cpus} CPU · ${c.apps} app${c.apps > 1 ? 's' : ''}${c.recommended ? ' (recommandée)' : ''}`
+  return `${c.name} · ${t('{size} libres', { size: formatBytes(c.freeMemoryBytes) })} · ${c.cpus} CPU · ${c.apps > 1 ? t('{n} apps', { n: c.apps }) : t('{n} app', { n: c.apps })}${c.recommended ? ` ${t('(recommandée)')}` : ''}`
 }
 
 // compose: a docker-compose.yml, deployed as a project (its form is in Projects.tsx).
@@ -663,7 +665,7 @@ const sources: { key: Source | 'github'; label: string; soon?: boolean }[] = [
 /** Where a new app comes from. disabled: the sources that cannot be picked (an app's kind is set at creation). */
 export function SourcePick({ source, onPick, disabled }: { source: Source; onPick: (s: Source) => void; disabled?: (s: Source) => boolean }) {
   return (
-    <div className="source-pick" role="radiogroup" aria-label="D’où vient l’app">
+    <div className="source-pick" role="radiogroup" aria-label={t('D’où vient l’app')}>
       {sources.map((s) => (
         <button
           key={s.key}
@@ -676,15 +678,15 @@ export function SourcePick({ source, onPick, disabled }: { source: Source; onPic
         >
           {sourceIcons[s.key]}
           {s.label}
-          {s.soon && <span className="soon">bientôt</span>}
+          {s.soon && <span className="soon">{t('bientôt')}</span>}
         </button>
       ))}
     </div>
   )
 }
 
-const dockerfileExample = `FROM nginx:alpine
-RUN echo 'Bonjour !' > /usr/share/nginx/html/index.html`
+const dockerfileExample = () => `FROM nginx:alpine
+RUN echo '${t('Bonjour !')}' > /usr/share/nginx/html/index.html`
 
 /** The image a Dockerfile starts from, its first FROM: its logo is the app's. */
 function dockerfileBase(dockerfile: string): string {
@@ -796,8 +798,8 @@ function AppFormModal({
   const sandbox = source === 'sandbox'
   const [settledImage, setSettledImage] = useState(logoImage)
   useEffect(() => {
-    const t = setTimeout(() => setSettledImage(logoImage), 600)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setSettledImage(logoImage), 600)
+    return () => clearTimeout(timer)
   }, [logoImage])
   const [cropping, setCropping] = useState<File | null>(null)
   const logoFile = useRef<HTMLInputElement>(null)
@@ -889,7 +891,7 @@ function AppFormModal({
     }
   }
 
-  const shownName = initial?.name ?? (name || 'mon-app')
+  const shownName = initial?.name ?? (name || t('mon-app'))
   const address = sandbox
     ? (initial?.ssh ?? `ssh ${shownName}@… -p 2222`)
     : (initial?.url?.replace(/^https?:\/\//, '') ?? (domain ? `${shownName}.${domain}` : ''))
@@ -905,7 +907,7 @@ function AppFormModal({
   const overFree = free !== undefined && Number(memory) * 1024 * 1024 > free
   const aside = (
     <>
-      <span className="aside-label">Aperçu</span>
+      <span className="aside-label">{t('Aperçu')}</span>
       <div className="app-preview">
         <span className="app-preview-logo">
           {initial ? (
@@ -917,18 +919,18 @@ function AppFormModal({
           )}
         </span>
         <strong className="app-preview-name">{shownName}</strong>
-        {address ? <span className="app-preview-url">{address}</span> : <span className="muted app-preview-meta">pas encore d’adresse web</span>}
+        {address ? <span className="app-preview-url">{address}</span> : <span className="muted app-preview-meta">{t('pas encore d’adresse web')}</span>}
         {!initial && (
           <span className="app-preview-meta muted">
-            {logo ? 'Ton logo' : 'Logo de l’image'} ·{' '}
+            {logo ? t('Ton logo') : t('Logo de l’image')} ·{' '}
             <button type="button" className="link-button" onClick={() => logoFile.current?.click()}>
-              changer
+              {t('changer')}
             </button>
             {logo && (
               <>
                 {' · '}
                 <button type="button" className="link-button" onClick={() => setLogo('')}>
-                  automatique
+                  {t('automatique')}
                 </button>
               </>
             )}
@@ -942,7 +944,7 @@ function AppFormModal({
             {choices.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
-                {c.recommended ? ' (recommandé)' : ''}
+                {c.recommended ? ` ${t('(recommandé)')}` : ''}
               </option>
             ))}
           </select>
@@ -952,43 +954,42 @@ function AppFormModal({
         {(useBinds || choices.length <= 1) && (
           <>
             <dt>Node</dt>
-            <dd>{useBinds ? (bindNode?.name ?? 'à choisir') : typeof node === 'string' ? node : chosen ? chosen.name : 'le plus puissant (auto)'}</dd>
+            <dd>{useBinds ? (bindNode?.name ?? t('à choisir')) : typeof node === 'string' ? node : chosen ? chosen.name : t('le plus puissant (auto)')}</dd>
           </>
         )}
         {previewNode && (
           <>
             <dt>Machine</dt>
             <dd>
-              {previewNode.cpus} CPU · {previewNode.apps} app{previewNode.apps > 1 ? 's' : ''}
+              {previewNode.cpus} CPU · {previewNode.apps > 1 ? t('{n} apps', { n: previewNode.apps }) : t('{n} app', { n: previewNode.apps })}
             </dd>
             {!useBinds && free !== undefined && (
               <>
-                <dt>Mémoire libre</dt>
+                <dt>{t('Mémoire libre')}</dt>
                 <dd className={overFree ? 'state-warn' : ''}>{formatBytes(free)}</dd>
               </>
             )}
           </>
         )}
-        <dt>Données</dt>
-        <dd>{useBinds ? `${bindMounts.length} accès hôte${keptCount ? ` · ${keptCount} volume(s)` : ''}` : sandbox ? '/root gardé' : keptCount ? `${keptCount} volume${keptCount > 1 ? 's' : ''}` : 'non gardées'}</dd>
-        {useBinds && <><dt>Autorisation</dt><dd>{superadmin ? 'Automatique (superadmin)' : 'À approuver par un superadmin'}</dd></>}
-        <dt>Source</dt>
-        <dd>{sandbox ? 'Linux, accès SSH' : source === 'dockerfile' ? 'construite' : 'téléchargée'}</dd>
+        <dt>{t('Données')}</dt>
+        <dd>{useBinds ? `${t('{n} accès hôte', { n: bindMounts.length })}${keptCount ? ` · ${t('{n} volume(s)', { n: keptCount })}` : ''}` : sandbox ? t('/root gardé') : keptCount ? (keptCount > 1 ? t('{n} volumes', { n: keptCount }) : t('{n} volume', { n: keptCount })) : t('non gardées')}</dd>
+        {useBinds && <><dt>{t('Autorisation')}</dt><dd>{superadmin ? t('Automatique (superadmin)') : t('À approuver par un superadmin')}</dd></>}
+        <dt>{t('Source')}</dt>
+        <dd>{sandbox ? t('Linux, accès SSH') : source === 'dockerfile' ? t('construite') : t('téléchargée')}</dd>
       </dl>
       {overFree && (
         <p className="aside-note aside-warn">
-          La limite ({memory} Mo) dépasse la mémoire libre du node : l’app démarre quand même, elle n’en prend que ce qu’elle utilise. Si elle
-          monte jusque-là, elle risque d’être arrêtée faute de mémoire.
+          {t('La limite ({memory} Mo) dépasse la mémoire libre du node : l’app démarre quand même, elle n’en prend que ce qu’elle utilise. Si elle monte jusque-là, elle risque d’être arrêtée faute de mémoire.', { memory })}
         </p>
       )}
-      {initial && <p className="muted aside-note">Enregistrer redéploie l’app sans coupure.</p>}
+      {initial && <p className="muted aside-note">{t('Enregistrer redéploie l’app sans coupure.')}</p>}
       <span className="aside-spacer" />
       {error && <p className="error">{error}</p>}
       <button type="submit" className="btn btn-primary btn-block btn-big" disabled={busy}>
-        {busy ? 'Envoi…' : useBinds && !superadmin ? 'Envoyer la demande' : submitLabel}
+        {busy ? t('Envoi…') : useBinds && !superadmin ? t('Envoyer la demande') : submitLabel}
       </button>
       <button type="button" className="link-button aside-cancel" onClick={onClose} disabled={busy}>
-        Annuler
+        {t('Annuler')}
       </button>
     </>
   )
@@ -1008,7 +1009,7 @@ function AppFormModal({
       />
       {sandbox ? (
         <div className="field">
-          <span>Système</span>
+          <span>{t('Système')}</span>
           <div className="os-pick">
             {sandboxSystems.map((o) => (
               <button key={o.image} type="button" className={`os-chip ${image === o.image ? 'on' : ''}`} onClick={() => setImage(o.image)}>
@@ -1019,28 +1020,27 @@ function AppFormModal({
           </div>
           <input className="mono" aria-label="Image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="debian:bookworm" required />
           <small>
-            Une machine Linux qui tourne en continu, sans adresse web : on s’y connecte en SSH avec une clé de Mon profil › Clés SSH. Son /root est
-            gardé entre les redéploiements.
+            {t('Une machine Linux qui tourne en continu, sans adresse web : on s’y connecte en SSH avec une clé de Mon profil › Clés SSH. Son /root est gardé entre les redéploiements.')}
           </small>
         </div>
       ) : source === 'image' ? (
         <label className="field">
           <span>Image</span>
           <input className="mono" value={image} onChange={(e) => setImage(e.target.value)} placeholder="nginx:alpine" required autoFocus={!!initial} />
-          <small>Une image publiée : Docker Hub, ghcr.io…</small>
+          <small>{t('Une image publiée : Docker Hub, ghcr.io…')}</small>
         </label>
       ) : (
         <label className="field">
           <span>Dockerfile</span>
-          <textarea className="mono" rows={8} value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} placeholder={dockerfileExample} spellCheck={false} required />
-          <small>Construit sur le node, sans autres fichiers : COPY ne trouve rien, récupère ton code avec RUN git clone ou ADD d’une URL.</small>
+          <textarea className="mono" rows={8} value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} placeholder={dockerfileExample()} spellCheck={false} required />
+          <small>{t('Construit sur le node, sans autres fichiers : COPY ne trouve rien, récupère ton code avec RUN git clone ou ADD d’une URL.')}</small>
         </label>
       )}
       <div className="form-row form-row-app">
         {!initial && (
           <label className="field">
-            <span>Nom</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="mon-app" pattern="[a-z0-9]([a-z0-9\-]{0,30}[a-z0-9])?" title="a-z, 0-9 et -, sans tiret au début ni à la fin" required autoFocus />
+            <span>{t('Nom')}</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('mon-app')} pattern="[a-z0-9]([a-z0-9\-]{0,30}[a-z0-9])?" title={t('a-z, 0-9 et -, sans tiret au début ni à la fin')} required autoFocus />
           </label>
         )}
         {!sandbox && (
@@ -1056,13 +1056,13 @@ function AppFormModal({
                 setPortTouched(true)
               }}
               required
-              title="Le port sur lequel l’app écoute dans son conteneur"
+              title={t('Le port sur lequel l’app écoute dans son conteneur')}
             />
             {suggested.length > 0 && suggested.includes(Number(port)) ? (
-              <small>{exposed.length ? 'Du Dockerfile ✓' : 'Lu dans l’image ✓'}</small>
+              <small>{exposed.length ? t('Du Dockerfile ✓') : t('Lu dans l’image ✓')}</small>
             ) : suggested.length > 0 ? (
               <small>
-                {exposed.length ? 'Le Dockerfile indique' : 'L’image indique'}{' '}
+                {exposed.length ? t('Le Dockerfile indique') : t('L’image indique')}{' '}
                 {suggested.map((p) => (
                   <button key={p} type="button" className="link-button" onClick={() => setPort(String(p))}>
                     {p}
@@ -1070,62 +1070,62 @@ function AppFormModal({
                 ))}
               </small>
             ) : (
-              fromImage && <small>{declared?.error ? `Port introuvable : ${declared.error}.` : 'L’image n’indique pas de port : voir sa doc.'}</small>
+              fromImage && <small>{declared?.error ? t('Port introuvable : {error}.', { error: declared.error }) : t('L’image n’indique pas de port : voir sa doc.')}</small>
             )}
           </label>
         )}
         <label className="field">
-          <span>Mémoire (Mo)</span>
+          <span>{t('Mémoire (Mo)')}</span>
           <input type="number" min={64} max={16384} step={64} value={memory} onChange={(e) => setMemory(e.target.value)} required />
         </label>
       </div>
       {!initial && source !== 'compose' && (
         <div className="field">
           <div className="setting-row">
-            <Switch checked={useBinds} onChange={(value) => { setUseBinds(value); if (!value && !admin) setNodeId(0) }} label="Monter un dossier du node" />
-            <strong>Monter un dossier du node</strong>
+            <Switch checked={useBinds} onChange={(value) => { setUseBinds(value); if (!value && !admin) setNodeId(0) }} label={t('Monter un dossier du node')} />
+            <strong>{t('Monter un dossier du node')}</strong>
           </div>
-          <small>Donne à l’app l’accès à un dossier qui existe déjà sur le node (bind mount). Les volumes ci-dessous restent gérés par Forgeyard.</small>
+          <small>{t('Donne à l’app l’accès à un dossier qui existe déjà sur le node (bind mount). Les volumes ci-dessous restent gérés par Forgeyard.')}</small>
           {useBinds && <>
-            <small>{superadmin ? 'Tu es superadmin : ces dossiers sont autorisés automatiquement, sans demande.' : 'Monter un dossier du node demande l’accord d’un superadmin. L’app est créée quand il approuve, et tu suis la demande dans Support.'}</small>
-            <label className="field"><span>Node qui héberge ces dossiers</span>
+            <small>{superadmin ? t('Tu es superadmin : ces dossiers sont autorisés automatiquement, sans demande.') : t('Monter un dossier du node demande l’accord d’un superadmin. L’app est créée quand il approuve, et tu suis la demande dans Support.')}</small>
+            <label className="field"><span>{t('Node qui héberge ces dossiers')}</span>
               <select value={nodeId || ''} onChange={(e) => setNodeId(Number(e.target.value))} required>
-                <option value="" disabled>Choisir un node</option>
-                {bindNodes.map((n) => <option key={n.id} value={n.id}>{n.name} · {n.online ? 'en ligne' : 'hors ligne'}</option>)}
+                <option value="" disabled>{t('Choisir un node')}</option>
+                {bindNodes.map((n) => <option key={n.id} value={n.id}>{n.name} · {n.online ? t('en ligne') : t('hors ligne')}</option>)}
               </select>
             </label>
             {bindNodeError && <p className="error">{bindNodeError}</p>}
-            {!bindNodeError && bindNodes.length === 0 && <p className="muted">Aucun node disponible pour une demande.</p>}
+            {!bindNodeError && bindNodes.length === 0 && <p className="muted">{t('Aucun node disponible pour une demande.')}</p>}
             {bindMounts.map((m, i) => <div className="panel" key={i}>
-              <label className="field"><span>Source sur l’hôte</span><input className="mono" placeholder="/srv/media" value={m.source} onChange={(e) => setBindMounts(bindMounts.map((x,j) => j === i ? {...x, source:e.target.value} : x))} required /></label>
-              <label className="field"><span>Destination dans le conteneur</span><input className="mono" placeholder="/media" value={m.target} onChange={(e) => setBindMounts(bindMounts.map((x,j) => j === i ? {...x, target:e.target.value} : x))} required /></label>
-              <label className="field"><span>Accès</span><select value={m.readOnly ? 'ro' : 'rw'} onChange={(e) => setBindMounts(bindMounts.map((x,j) => j === i ? {...x, readOnly:e.target.value === 'ro'} : x))}><option value="ro">Lecture seule</option><option value="rw">Lecture / écriture</option></select></label>
-              <button type="button" className="link-button" disabled={bindMounts.length === 1} onClick={() => setBindMounts(bindMounts.filter((_,j) => j !== i))}>Retirer ce montage</button>
+              <label className="field"><span>{t('Source sur l’hôte')}</span><input className="mono" placeholder="/srv/media" value={m.source} onChange={(e) => setBindMounts(bindMounts.map((x,j) => j === i ? {...x, source:e.target.value} : x))} required /></label>
+              <label className="field"><span>{t('Destination dans le conteneur')}</span><input className="mono" placeholder="/media" value={m.target} onChange={(e) => setBindMounts(bindMounts.map((x,j) => j === i ? {...x, target:e.target.value} : x))} required /></label>
+              <label className="field"><span>{t('Accès')}</span><select value={m.readOnly ? 'ro' : 'rw'} onChange={(e) => setBindMounts(bindMounts.map((x,j) => j === i ? {...x, readOnly:e.target.value === 'ro'} : x))}><option value="ro">{t('Lecture seule')}</option><option value="rw">{t('Lecture / écriture')}</option></select></label>
+              <button type="button" className="link-button" disabled={bindMounts.length === 1} onClick={() => setBindMounts(bindMounts.filter((_,j) => j !== i))}>{t('Retirer ce montage')}</button>
             </div>)}
-            <button type="button" className="btn btn-small" disabled={bindMounts.length >= 10} onClick={() => setBindMounts([...bindMounts,{source:'',target:'',readOnly:true}])}>+ Ajouter un montage</button>
+            <button type="button" className="btn btn-small" disabled={bindMounts.length >= 10} onClick={() => setBindMounts([...bindMounts,{source:'',target:'',readOnly:true}])}>{t('+ Ajouter un montage')}</button>
           </>}
         </div>
       )}
       <details className="field" open={envOpen} onToggle={(e) => setEnvOpen(e.currentTarget.open)}>
         <summary>
-          Variables d’environnement <span className="muted">{setCount ? `· ${setCount}` : '· aucune'}</span>
+          {t('Variables d’environnement')} <span className="muted">{setCount ? `· ${setCount}` : `· ${t('aucune')}`}</span>
         </summary>
         <div className="env-list">
           {env.map((v, i) => (
             <div className="env-row" key={i}>
-              <input aria-label="Nom de la variable" value={v.key} readOnly={v.kept} onChange={(e) => setEnv(env.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))} placeholder="NOM" />
-              <input aria-label="Valeur" value={v.value} onChange={(e) => setEnv(env.map((x, j) => (j === i ? { ...x, value: e.target.value, kept: false } : x)))} placeholder={v.kept ? 'inchangée' : 'valeur'} />
-              <button type="button" className="btn btn-ghost" onClick={() => setEnv(env.filter((_, j) => j !== i))} aria-label="Retirer la variable">
+              <input aria-label={t('Nom de la variable')} value={v.key} readOnly={v.kept} onChange={(e) => setEnv(env.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))} placeholder={t('NOM')} />
+              <input aria-label={t('Valeur')} value={v.value} onChange={(e) => setEnv(env.map((x, j) => (j === i ? { ...x, value: e.target.value, kept: false } : x)))} placeholder={v.kept ? t('inchangée') : t('valeur')} />
+              <button type="button" className="btn btn-ghost" onClick={() => setEnv(env.filter((_, j) => j !== i))} aria-label={t('Retirer la variable')}>
                 ✕
               </button>
             </div>
           ))}
           <div>
             <button type="button" className="btn btn-dashed btn-small" onClick={() => setEnv([...env, { key: '', value: '' }])}>
-              + Ajouter une variable
+              {t('+ Ajouter une variable')}
             </button>
           </div>
-          <small>Chiffrées avant d’être enregistrées. Une valeur laissée vide sur une variable déjà enregistrée reste inchangée.</small>
+          <small>{t('Chiffrées avant d’être enregistrées. Une valeur laissée vide sur une variable déjà enregistrée reste inchangée.')}</small>
           {canReveal && initial && env.some((v) => v.kept) && (
             <div>
               <button
@@ -1140,7 +1140,7 @@ function AppFormModal({
                   }
                 }}
               >
-                Afficher les valeurs
+                {t('Afficher les valeurs')}
               </button>
             </div>
           )}
@@ -1148,19 +1148,19 @@ function AppFormModal({
       </details>
       <details className="field" open={volumesOpen} onToggle={(e) => setVolumesOpen(e.currentTarget.open)}>
         <summary>
-          Volumes <span className="muted">{keptCount ? `· ${keptCount}` : '· aucun'}</span>
+          {t('Volumes')} <span className="muted">{keptCount ? `· ${keptCount}` : `· ${t('aucun')}`}</span>
         </summary>
         <div className="env-list">
           {volumes.map((v, i) => (
             <div className="volume-row" key={i}>
               <input
                 className="mono"
-                aria-label="Dossier gardé"
+                aria-label={t('Dossier gardé')}
                 value={v}
                 onChange={(e) => editVolumes(volumes.map((x, j) => (j === i ? e.target.value : x)))}
                 placeholder="/var/lib/postgresql/data"
               />
-              <button type="button" className="btn btn-ghost" onClick={() => editVolumes(volumes.filter((_, j) => j !== i))} aria-label="Retirer le volume">
+              <button type="button" className="btn btn-ghost" onClick={() => editVolumes(volumes.filter((_, j) => j !== i))} aria-label={t('Retirer le volume')}>
                 ✕
               </button>
             </div>
@@ -1178,29 +1178,29 @@ function AppFormModal({
           )}
           <div>
             <button type="button" className="btn btn-dashed btn-small" onClick={() => editVolumes([...volumes, ''])}>
-              + Ajouter un volume
+              {t('+ Ajouter un volume')}
             </button>
           </div>
           <small>
-            Les dossiers du conteneur gardés quand l’app est redéployée (une base de données, des fichiers envoyés…). Le reste repart de zéro.
+            {t('Les dossiers du conteneur gardés quand l’app est redéployée (une base de données, des fichiers envoyés…). Le reste repart de zéro.')}
             {declaredVolumes.length > 0 &&
               !volumesTouched &&
-              (knownOnly ? ` Proposés pour ${imageName}, d’après sa documentation : modifiez-les si besoin.` : fileVolumes.length ? ' Proposés par le Dockerfile.' : ' Proposés par l’image.')}
+              ` ${knownOnly ? t('Proposés pour {image}, d’après sa documentation : modifiez-les si besoin.', { image: imageName }) : fileVolumes.length ? t('Proposés par le Dockerfile.') : t('Proposés par l’image.')}`}
             {declaredVolumes.length === 0 && !sandbox && (
               <>
                 {' '}
-                L’image n’en indique pas : cherchez le dossier de ses données dans{' '}
+                {t('L’image n’en indique pas : cherchez le dossier de ses données dans')}{' '}
                 {docs ? (
                   <a href={docs} target="_blank" rel="noopener noreferrer">
-                    sa documentation
+                    {t('sa documentation')}
                   </a>
                 ) : (
-                  'sa documentation'
+                  t('sa documentation')
                 )}{' '}
-                (souvent appelé « volumes » ou « persistent data »).
+                {t('(souvent appelé « volumes » ou « persistent data »).')}
               </>
             )}
-            {sandbox && ' Le /root d’une sandbox est déjà gardé.'}
+            {sandbox && ` ${t('Le /root d’une sandbox est déjà gardé.')}`}
           </small>
         </div>
       </details>
@@ -1219,7 +1219,7 @@ function AppFormModal({
       {cropping && (
         <ImageCropper
           file={cropping}
-          title="Cadrer le logo"
+          title={t('Cadrer le logo')}
           outWidth={256}
           outHeight={256}
           png
@@ -1257,19 +1257,19 @@ function BindChangeModal({ app, admin, superadmin, onClose, onSubmitted, onRevok
     setBusy(true); setError('')
     try { await api.revokeAppBinds(app.id); onRevoked() } catch (err) { setError(errorMessage(err)); setBusy(false) }
   }
-  return <Modal title={`Modifier les accès de ${app.name}`} subtitle={app.bindAuthorized ? "L’accès actuel reste en place jusqu’à validation des modifications." : "L’autorisation est révoquée. Demandez explicitement de nouveaux accès pour les rétablir."} onClose={onClose} onSubmit={submit}>
-    <label className="field"><span>Node des chemins</span><select value={nodeId} onChange={(e) => setNodeId(Number(e.target.value))}>{nodes.map((n) => <option key={n.id} value={n.id}>{n.name} · {n.online ? 'en ligne' : 'hors ligne'}</option>)}</select></label>
+  return <Modal title={t('Modifier les accès de {name}', { name: app.name })} subtitle={app.bindAuthorized ? t('L’accès actuel reste en place jusqu’à validation des modifications.') : t('L’autorisation est révoquée. Demandez explicitement de nouveaux accès pour les rétablir.')} onClose={onClose} onSubmit={submit}>
+    <label className="field"><span>{t('Node des chemins')}</span><select value={nodeId} onChange={(e) => setNodeId(Number(e.target.value))}>{nodes.map((n) => <option key={n.id} value={n.id}>{n.name} · {n.online ? t('en ligne') : t('hors ligne')}</option>)}</select></label>
     {mounts.map((m,i) => <div className="panel" key={i}>
-      <label className="field"><span>Source sur l’hôte</span><input className="mono" value={m.source} onChange={(e) => setMounts(mounts.map((x,j) => j===i ? {...x,source:e.target.value} : x))} required /></label>
-      <label className="field"><span>Destination</span><input className="mono" value={m.target} onChange={(e) => setMounts(mounts.map((x,j) => j===i ? {...x,target:e.target.value} : x))} required /></label>
-      <label className="field"><span>Accès</span><select value={m.readOnly?'ro':'rw'} onChange={(e) => setMounts(mounts.map((x,j) => j===i ? {...x,readOnly:e.target.value==='ro'} : x))}><option value="ro">Lecture seule</option><option value="rw">Lecture / écriture</option></select></label>
-      <button type="button" className="link-button" onClick={() => setMounts(mounts.filter((_,j)=>j!==i))}>Retirer</button>
+      <label className="field"><span>{t('Source sur l’hôte')}</span><input className="mono" value={m.source} onChange={(e) => setMounts(mounts.map((x,j) => j===i ? {...x,source:e.target.value} : x))} required /></label>
+      <label className="field"><span>{t('Destination')}</span><input className="mono" value={m.target} onChange={(e) => setMounts(mounts.map((x,j) => j===i ? {...x,target:e.target.value} : x))} required /></label>
+      <label className="field"><span>{t('Accès')}</span><select value={m.readOnly?'ro':'rw'} onChange={(e) => setMounts(mounts.map((x,j) => j===i ? {...x,readOnly:e.target.value==='ro'} : x))}><option value="ro">{t('Lecture seule')}</option><option value="rw">{t('Lecture / écriture')}</option></select></label>
+      <button type="button" className="link-button" onClick={() => setMounts(mounts.filter((_,j)=>j!==i))}>{t('Retirer')}</button>
     </div>)}
-    <button type="button" className="btn" onClick={() => setMounts([...mounts,{source:'',target:'',readOnly:true}])}>Ajouter un montage</button>
+    <button type="button" className="btn" onClick={() => setMounts([...mounts,{source:'',target:'',readOnly:true}])}>{t('Ajouter un montage')}</button>
     {error && <p className="error" role="alert">{error}</p>}
-    <p className="muted">Un changement de node ne copie pas les fichiers. Il sera appliqué après validation des chemins sur le node cible.</p>
-    {(admin || superadmin) && app.bindAuthorized && !app.stackId && <button type="button" className="btn danger" disabled={busy} onClick={revoke}>Révoquer l’autorisation</button>}
-    <button type="submit" className="btn btn-primary" disabled={busy || !nodeId}>{busy?'Envoi…':superadmin ? 'Valider les accès' : 'Soumettre au superadmin'}</button>
+    <p className="muted">{t('Un changement de node ne copie pas les fichiers. Il sera appliqué après validation des chemins sur le node cible.')}</p>
+    {(admin || superadmin) && app.bindAuthorized && !app.stackId && <button type="button" className="btn danger" disabled={busy} onClick={revoke}>{t('Révoquer l’autorisation')}</button>}
+    <button type="submit" className="btn btn-primary" disabled={busy || !nodeId}>{busy ? t('Envoi…') : superadmin ? t('Valider les accès') : t('Soumettre au superadmin')}</button>
   </Modal>
 }
 
@@ -1355,10 +1355,10 @@ function AppDetail({
       <aside className="panel detail-side">
         {/* A service goes back to its project, not to the list it is not in. */}
         <a href={app.stackId ? `#/projects/${app.stackId}` : '#/apps'} className="back-link">
-          {app.stackId ? '← Projet' : '← Apps'}
+          {app.stackId ? t('← Projet') : t('← Apps')}
         </a>
         <div className="detail-title">
-          <button type="button" className="logo-button" disabled={!canWrite} onClick={() => setChoosingLogo(true)} aria-label="Changer le logo" title="Changer le logo">
+          <button type="button" className="logo-button" disabled={!canWrite} onClick={() => setChoosingLogo(true)} aria-label={t('Changer le logo')} title={t('Changer le logo')}>
             <AppLogo url={app.logo.url} color={app.logo.color} name={app.name} size={52} />
             <span className="logo-edit" aria-hidden="true">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -1371,7 +1371,7 @@ function AppDetail({
             <span className={`state-line state-${tone}`}>
               <Dot tone={tone} />
               {stateText(app)}
-              {app.state === 'running' && app.startedAt ? ` depuis ${upFor(app.startedAt)}` : ''}
+              {app.state === 'running' && app.startedAt ? ` ${t('depuis {time}', { time: upFor(app.startedAt) })}` : ''}
             </span>
           </div>
         </div>
@@ -1379,29 +1379,29 @@ function AppDetail({
         {app.stackId ? (
           <div className="banner">
             <span>
-              Service <strong>{app.service}</strong> du <a href={`#/projects/${app.stackId}`}>projet</a>
-              {app.kind === 'job' ? ' : un job, lancé une fois par version' : ''}. Sa configuration vient du docker-compose.yml du projet.
+              {t('Service')} <strong>{app.service}</strong> {t('du')} <a href={`#/projects/${app.stackId}`}>{t('projet')}</a>
+              {app.kind === 'job' ? t(' : un job, lancé une fois par version') : ''}. {t('Sa configuration vient du docker-compose.yml du projet.')}
             </span>
           </div>
         ) : null}
         {app.waitingFor ? (
           <div className="banner banner-warn">
             <span className="dot dot-warn" />
-            <span>{app.state === 'waiting' ? 'Attend : ' : 'La nouvelle version attend : '}{app.waitingFor}</span>
+            <span>{app.state === 'waiting' ? t('Attend : {what}', { what: app.waitingFor }) : t('La nouvelle version attend : {what}', { what: app.waitingFor })}</span>
           </div>
         ) : null}
 
         {app.kind === 'service' || app.kind === 'job' ? null : app.kind === 'sandbox' ? (
           <div className="ssh-box">
-            <span className="muted">Se connecter en SSH</span>
-            {app.ssh ? <CopyField value={app.ssh} /> : <span>Passerelle SSH désactivée : utilisez l’onglet Terminal.</span>}
+            <span className="muted">{t('Se connecter en SSH')}</span>
+            {app.ssh ? <CopyField value={app.ssh} /> : <span>{t('Passerelle SSH désactivée : utilisez l’onglet Terminal.')}</span>}
             <small className="muted">
-              Avec une clé de <a href="#/profile/ssh">Mon profil › Clés SSH</a>. Ou l’onglet Terminal, ici même.
+              {t('Avec une clé de')} <a href="#/profile/ssh">{t('Mon profil › Clés SSH')}</a>. {t('Ou l’onglet Terminal, ici même.')}
             </small>
           </div>
         ) : app.url ? (
           <a className="btn btn-primary btn-block" href={app.url} target="_blank" rel="noopener noreferrer">
-            Ouvrir {app.url.replace(/^https?:\/\//, '')}
+            {t('Ouvrir {name}', { name: app.url.replace(/^https?:\/\//, '') })}
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M7 17 17 7M8 7h9v9" />
             </svg>
@@ -1409,8 +1409,8 @@ function AppDetail({
         ) : (
           <p className="hint">
             {app.hostPort
-              ? `Publiée sur le port ${app.hostPort} du node ${app.nodeName}. Renseignez l’IP du node (Nodes › Réseau) ou un domaine (Réglages) pour avoir un lien.`
-              : 'Pas encore d’adresse : configurez un domaine dans Réglages › Domaine des apps.'}
+              ? t('Publiée sur le port {port} du node {node}. Renseignez l’IP du node (Nodes › Réseau) ou un domaine (Réglages) pour avoir un lien.', { port: app.hostPort, node: app.nodeName })
+              : t('Pas encore d’adresse : configurez un domaine dans Réglages › Domaine des apps.')}
           </p>
         )}
 
@@ -1421,12 +1421,12 @@ function AppDetail({
             <path d="M7 7.5h.01M7 16.5h.01" />
           </svg>
           <span className="node-line-text">
-            <small className="muted">Tourne sur</small>
+            <small className="muted">{t('Tourne sur')}</small>
             <strong>{app.nodeName}</strong>
           </span>
           {admin && !app.stackId && (
-            <button type="button" className="btn btn-small" disabled={busy || !!app.movingFrom} onClick={() => setMoving(true)} title="Changer de node">
-              Changer
+            <button type="button" className="btn btn-small" disabled={busy || !!app.movingFrom} onClick={() => setMoving(true)} title={t('Changer de node')}>
+              {t('Changer')}
             </button>
           )}
         </div>
@@ -1435,8 +1435,7 @@ function AppDetail({
           <div className="banner banner-warn">
             <span className="dot dot-warn" />
             <span>
-              Déplacement depuis {nodes.find((n) => n.id === app.movingFrom)?.name ?? 'l’ancien node'} : il continue de la servir jusqu’à ce
-              qu’elle soit en ligne sur {app.nodeName}.
+              {t('Déplacement depuis {from} : il continue de la servir jusqu’à ce qu’elle soit en ligne sur {to}.', { from: nodes.find((n) => n.id === app.movingFrom)?.name ?? t('l’ancien node'), to: app.nodeName })}
             </span>
           </div>
         ) : null}
@@ -1445,8 +1444,7 @@ function AppDetail({
           <div className="banner banner-warn">
             <span className="dot dot-warn" />
             <span>
-              L’app écoute sur le port {app.listeningPorts.join(', ')}, pas sur le {app.port} de sa configuration : ses visiteurs tombent
-              sur « Bad Gateway ».{' '}
+              {t('L’app écoute sur le port {ports}, pas sur le {port} de sa configuration : ses visiteurs tombent sur « Bad Gateway ».', { ports: app.listeningPorts.join(', '), port: app.port })}{' '}
               {full && canWrite &&
                 app.listeningPorts.slice(0, 3).map((p) => (
                   <button
@@ -1456,7 +1454,7 @@ function AppDetail({
                     disabled={busy}
                     onClick={() => saveConfig(full, { port: p })}
                   >
-                    Utiliser {p}
+                    {t('Utiliser {port}', { port: p })}
                   </button>
                 ))}
             </span>
@@ -1466,34 +1464,33 @@ function AppDetail({
           <div className="banner banner-down">
             <span className="dot dot-down" />
             <span>
-              Forgeyard l’a arrêtée après plusieurs crashs en quelques minutes. Regardez les logs et les événements, corrigez, puis
-              cliquez sur Démarrer.
+              {t('Forgeyard l’a arrêtée après plusieurs crashs en quelques minutes. Regardez les logs et les événements, corrigez, puis cliquez sur Démarrer.')}
             </span>
           </div>
         )}
         {app.suspended && (
           <div className="banner banner-warn">
             <span className="dot dot-warn" />
-            Les apps de {app.ownerName} sont suspendues par un admin.
+            {t('Les apps de {name} sont suspendues par un admin.', { name: app.ownerName })}
           </div>
         )}
         {app.error && <p className="error">{app.error}</p>}
 
         {!!app.bindMounts?.length && <section className="field">
-          <h3>Accès aux fichiers hôtes</h3>
-          <p>{app.bindAuthorized ? 'Autorisation approuvée' : 'Autorisation révoquée'}</p>
+          <h3>{t('Accès aux fichiers hôtes')}</h3>
+          <p>{app.bindAuthorized ? t('Autorisation approuvée') : t('Autorisation révoquée')}</p>
           {bindsRevoked && <p className="hint">{app.state === 'node-offline'
-            ? 'Node hors ligne : l’arrêt sera appliqué à sa reconnexion et reste à confirmer.'
+            ? t('Node hors ligne : l’arrêt sera appliqué à sa reconnexion et reste à confirmer.')
             : ['stopped', 'exited', 'finished', 'completed'].includes(app.state)
-              ? 'Conteneur arrêté. Le redémarrage avec ces montages est bloqué.'
-              : `Arrêt demandé. État observé : ${stateText(app)}.`}</p>}
-          <ul>{app.bindMounts.map((m, i) => <li key={i}><code>{m.source}</code> → <code>{m.target}</code> · {m.readOnly ? 'lecture seule' : 'lecture / écriture'}</li>)}</ul>
-          {(admin || superadmin || app.ownerId === userId) && !app.stackId && <button type="button" className="btn" disabled={busy} onClick={() => setChangingBinds(true)}>Gérer les dossiers du node</button>}
+              ? t('Conteneur arrêté. Le redémarrage avec ces montages est bloqué.')
+              : t('Arrêt demandé. État observé : {state}.', { state: stateText(app) })}</p>}
+          <ul>{app.bindMounts.map((m, i) => <li key={i}><code>{m.source}</code> → <code>{m.target}</code> · {m.readOnly ? t('lecture seule') : t('lecture / écriture')}</li>)}</ul>
+          {(admin || superadmin || app.ownerId === userId) && !app.stackId && <button type="button" className="btn" disabled={busy} onClick={() => setChangingBinds(true)}>{t('Gérer les dossiers du node')}</button>}
         </section>}
         {changingBinds && <BindChangeModal app={app} admin={admin} superadmin={superadmin} onClose={() => setChangingBinds(false)} onRevoked={() => { setChangingBinds(false); onChange() }} onSubmitted={(id) => { setChangingBinds(false); go(`support/bind/${id}`) }} />}
 
         <dl className="kv">
-          <dt>Conteneur Docker</dt>
+          <dt>{t('Conteneur Docker')}</dt>
           <dd className="mono">forgeyard-app-{app.id}</dd>
           <dt>Image</dt>
           <dd className="mono">{app.image}</dd>
@@ -1506,7 +1503,7 @@ function AppDetail({
           {app.kind !== 'sandbox' && app.ssh && (
             <>
               <dt>SSH</dt>
-              <dd className="mono" title="Avec une clé de Mon profil › Clés SSH">
+              <dd className="mono" title={t('Avec une clé de Mon profil › Clés SSH')}>
                 {app.ssh}
               </dd>
             </>
@@ -1514,25 +1511,25 @@ function AppDetail({
           {app.sftp && (
             <>
               <dt>SFTP</dt>
-              <dd className="mono" title="Les fichiers du conteneur, avec une clé de Mon profil › Clés SSH (scp aussi)">
+              <dd className="mono" title={t('Les fichiers du conteneur, avec une clé de Mon profil › Clés SSH (scp aussi)')}>
                 {app.sftp}
               </dd>
             </>
           )}
-          <dt>Mémoire</dt>
+          <dt>{t('Mémoire')}</dt>
           <dd>
             {memoryDraft === null ? (
               <>
-                {app.memoryMb} Mo max.{' '}
+                {t('{n} Mo max.', { n: app.memoryMb })}{' '}
                 {full && canWrite && (!app.stackId || app.service) && (
                   <button
                     type="button"
                     className="link-button"
                     disabled={busy}
                     onClick={() => setMemoryDraft(String(full.memoryMb))}
-                    title={app.stackId ? 'Écrit mem_limit dans le docker-compose.yml du projet' : undefined}
+                    title={app.stackId ? t('Écrit mem_limit dans le docker-compose.yml du projet') : undefined}
                   >
-                    Modifier
+                    {t('Modifier')}
                   </button>
                 )}
               </>
@@ -1557,16 +1554,16 @@ function AppDetail({
                   step={64}
                   value={memoryDraft}
                   onChange={(e) => setMemoryDraft(e.target.value)}
-                  aria-label="Mémoire maximale en Mo"
+                  aria-label={t('Mémoire maximale en Mo')}
                   autoFocus
                   required
                 />{' '}
-                Mo{' '}
-                <button type="submit" className="btn btn-small" disabled={busy || !memoryValid} title="Le conteneur est recréé avec la nouvelle limite">
-                  Enregistrer
+                {t('Mo')}{' '}
+                <button type="submit" className="btn btn-small" disabled={busy || !memoryValid} title={t('Le conteneur est recréé avec la nouvelle limite')}>
+                  {t('Enregistrer')}
                 </button>{' '}
                 <button type="button" className="link-button" disabled={busy} onClick={() => setMemoryDraft(null)}>
-                  Annuler
+                  {t('Annuler')}
                 </button>
               </form>
             )}
@@ -1574,13 +1571,13 @@ function AppDetail({
           {app.gpu && (
             <>
               <dt>GPU</dt>
-              <dd>{app.gpuNames?.length ? app.gpuNames.join(', ') : app.gpu.all ? 'tous les GPU du node' : app.gpu.ids?.join(', ')}</dd>
+              <dd>{app.gpuNames?.length ? app.gpuNames.join(', ') : app.gpu.all ? t('tous les GPU du node') : app.gpu.ids?.join(', ')}</dd>
             </>
           )}
-          <dt>Données</dt>
+          <dt>{t('Données')}</dt>
           <dd>
             {app.stackId ? (
-              <a href={`#/projects/${app.stackId}`}>volumes du projet</a>
+              <a href={`#/projects/${app.stackId}`}>{t('volumes du projet')}</a>
             ) : app.volumes.length ? (
               <span className="volume-list">
                 {app.volumes.map((v) => (
@@ -1591,12 +1588,12 @@ function AppDetail({
                 ))}
               </span>
             ) : (
-              <span className="muted" title="Ajoutez un volume dans Configuration pour garder un dossier">
-                non gardées au redéploiement
+              <span className="muted" title={t('Ajoutez un volume dans Configuration pour garder un dossier')}>
+                {t('non gardées au redéploiement')}
               </span>
             )}
           </dd>
-          <dt>Propriétaire</dt>
+          <dt>{t('Propriétaire')}</dt>
           <dd>
             <OwnerChip id={app.ownerId} name={app.ownerName} />
           </dd>
@@ -1604,15 +1601,15 @@ function AppDetail({
         {isOwner && (
           <div className="setting-row small-setting">
             <span className="header-title">
-              <strong>Visible sur le profil</strong>
-              <span className="muted"> de {app.ownerName}</span>
+              <strong>{t('Visible sur le profil')}</strong>
+              <span className="muted"> {t('de {name}', { name: app.ownerName })}</span>
             </span>
-            <Switch checked={app.public} disabled={busy} onChange={(v) => run(() => api.setAppPublic(app.id, v))} label="Visible sur le profil du propriétaire" />
+            <Switch checked={app.public} disabled={busy} onChange={(v) => run(() => api.setAppPublic(app.id, v))} label={t('Visible sur le profil du propriétaire')} />
           </div>
         )}
         {app.role && (
           <p className="muted">
-            <RoleBadge role={app.role} via={app.via} /> {canWrite ? 'Vous pouvez la déployer et la configurer.' : 'Vous la consultez en lecture seule.'}
+            <RoleBadge role={app.role} via={app.via} /> {canWrite ? t('Vous pouvez la déployer et la configurer.') : t('Vous la consultez en lecture seule.')}
           </p>
         )}
 
@@ -1622,7 +1619,7 @@ function AppDetail({
           {app.running ? (
             <>
               <button type="button" className="btn" disabled={busy} onClick={() => run(() => api.appAction(app.id, 'stop'))}>
-                Arrêter
+                {t('Arrêter')}
               </button>
               <button
                 type="button"
@@ -1634,7 +1631,7 @@ function AppDetail({
                   run(() => api.appAction(app.id, 'redeploy'))
                 }}
               >
-                Redéployer
+                {t('Redéployer')}
               </button>
             </>
           ) : (
@@ -1642,19 +1639,19 @@ function AppDetail({
               type="button"
               className="btn btn-primary detail-actions-wide"
               disabled={busy || app.suspended || bindsRevoked}
-              title={bindsRevoked ? 'L’autorisation de bind mounts est révoquée' : app.suspended ? 'Les apps de ce compte sont suspendues' : undefined}
+              title={bindsRevoked ? t('L’autorisation de bind mounts est révoquée') : app.suspended ? t('Les apps de ce compte sont suspendues') : undefined}
               onClick={() => run(() => api.appAction(app.id, 'start'))}
             >
-              Démarrer
+              {t('Démarrer')}
             </button>
           )}
           {app.stackId ? (
             <a className="btn detail-actions-wide" href={`#/projects/${app.stackId}`}>
-              Configuration du projet
+              {t('Configuration du projet')}
             </a>
           ) : (
             <button type="button" className="btn detail-actions-wide" disabled={busy || !full} onClick={() => setEditing(true)}>
-              Configuration
+              {t('Configuration')}
             </button>
           )}
         </div>
@@ -1678,12 +1675,12 @@ function AppDetail({
             }
           }}
         >
-          {deleting ? 'Suppression…' : 'Supprimer l’app…'}
+          {deleting ? t('Suppression…') : t('Supprimer l’app…')}
         </button>
       </aside>
 
       <main className="detail-main">
-        <DetailTabs tab={tab} onTab={setTab} label="Vues de l’app" withTerminal={isOwner} withNetwork withAccess />
+        <DetailTabs tab={tab} onTab={setTab} label={t('Vues de l’app')} withTerminal={isOwner} withNetwork withAccess />
         {tab === 'observability' && (
           <Observability
             m={{
@@ -1704,11 +1701,11 @@ function AppDetail({
         {tab === 'logs' && <Logs url={`/api/apps/${app.id}/logs`} />}
         {tab === 'terminal' &&
           (app.state === 'running' ? (
-            <Suspense fallback={<div className="empty-state">Chargement du terminal…</div>}>
+            <Suspense fallback={<div className="empty-state">{t('Chargement du terminal…')}</div>}>
               <Terminal path={`/api/apps/${app.id}/terminal`} />
             </Suspense>
           ) : (
-            <div className="empty-state">L’app doit être en ligne pour ouvrir un terminal.</div>
+            <div className="empty-state">{t('L’app doit être en ligne pour ouvrir un terminal.')}</div>
           ))}
         {tab === 'network' && <AppNetworkTab app={app} onChange={onChange} />}
         {tab === 'events' && <Events eventsKey={`app-${app.id}`} load={() => api.appEvents(app.id)} />}
@@ -1732,9 +1729,9 @@ function AppDetail({
           autoPreview={<AppLogo url={app.logo.autoUrl} name={app.name} size={48} />}
           autoText={
             app.logo.autoUrl ? (
-              <>Le logo de l’image sur Docker Hub, ou celui de son éditeur. Sans logo trouvé, l’initiale.</>
+              <>{t('Le logo de l’image sur Docker Hub, ou celui de son éditeur. Sans logo trouvé, l’initiale.')}</>
             ) : (
-              <>Cette image ne vient pas de Docker Hub : l’initiale est utilisée.</>
+              <>{t('Cette image ne vient pas de Docker Hub : l’initiale est utilisée.')}</>
             )
           }
           save={(body) => api.setAppLogo(app.id, body)}
@@ -1747,8 +1744,8 @@ function AppDetail({
       )}
       {editing && full && (
         <AppFormModal
-          title={`Configuration de ${app.name}`}
-          submitLabel="Enregistrer et redéployer"
+          title={t('Configuration de {name}', { name: app.name })}
+          submitLabel={t('Enregistrer et redéployer')}
           initial={full}
           canReveal={!app.role}
           onClose={() => setEditing(false)}
@@ -1776,29 +1773,29 @@ function GpuPanel({ gpu }: { gpu: NonNullable<AppUsage['gpus']>[number] }) {
       <div className="chart-head">
         <h2>GPU</h2>
         <span className="muted">
-          #{gpu.index} {gpu.name} · le GPU entier, partagé avec les autres apps qui l’utilisent
+          #{gpu.index} {gpu.name} · {t('le GPU entier, partagé avec les autres apps qui l’utilisent')}
         </span>
       </div>
       {last && gpu.samples.length >= 2 ? (
         <p className="gpu-now">
-          <strong>{Math.round(last.util)} %</strong> d’utilisation · mémoire {formatBytes(last.mem)}
+          <strong>{Math.round(last.util)} %</strong> {t('d’utilisation · mémoire {size}', { size: formatBytes(last.mem) })}
           {total ? ` / ${formatBytes(total)}` : ''}
           {last.temp ? ` · ${Math.round(last.temp)} °C` : ''}
           {last.power ? ` · ${Math.round(last.power)} W` : ''}
         </p>
       ) : (
-        <p className="muted gpu-now">Pas encore assez de mesures : elles arrivent quand l’app tourne, toutes les 15 s.</p>
+        <p className="muted gpu-now">{t('Pas encore assez de mesures : elles arrivent quand l’app tourne, toutes les 15 s.')}</p>
       )}
       {gpu.samples.length >= 2 && (
         <>
-          <AreaChart values={gpu.samples.map((s) => s.util)} times={times} format={(v) => `${v.toFixed(0)} %`} max={100} color="var(--up)" label="Utilisation du GPU sur la dernière heure" timeFormat={timeFormat} />
+          <AreaChart values={gpu.samples.map((s) => s.util)} times={times} format={(v) => `${v.toFixed(0)} %`} max={100} color="var(--up)" label={t('Utilisation du GPU sur la dernière heure')} timeFormat={timeFormat} />
           <AreaChart
             values={gpu.samples.map((s) => s.mem)}
             times={times}
             format={(v) => formatBytes(v) + (total ? ` (${Math.round((v / total) * 100)} %)` : '')}
             max={total || undefined}
             color="var(--warn)"
-            label="Mémoire du GPU sur la dernière heure"
+            label={t('Mémoire du GPU sur la dernière heure')}
             timeFormat={timeFormat}
           />
         </>
@@ -1825,21 +1822,21 @@ function GpuSection({ value, onChange, nodeId, disabled }: { value?: GpuRequest;
   const node = nodeId ? nodesGpus?.find((n) => n.nodeId === nodeId) : (nodesGpus?.find((n) => n.status === 'ok') ?? nodesGpus?.[0])
   const usable = node?.status === 'ok'
   const choice = !value ? '' : value.all ? 'all' : (value.ids?.[0] ?? '')
-  const summary = !value ? 'aucun GPU' : value.all ? 'tous les GPU du node' : '1 GPU'
+  const summary = !value ? t('aucun GPU') : value.all ? t('tous les GPU du node') : t('1 GPU')
 
   let state: ReactNode = null
   if (nodesGpus && !usable) {
     const why = (n: NodeGpus & { nodeName: string }) =>
-      n.status === '' ? 'vérification en cours' : n.status === 'unsupported' ? n.error || 'Docker ne donne pas de GPU aux conteneurs' : `vérification impossible : ${n.error}`
+      n.status === '' ? t('vérification en cours') : n.status === 'unsupported' ? n.error || t('Docker ne donne pas de GPU aux conteneurs') : t('vérification impossible : {error}', { error: n.error ?? '' })
     state = (
       <div className="gpu-none">
-        <strong>{nodeId ? `Le node ${node?.nodeName ?? ''} ne peut pas donner de GPU à ses conteneurs.` : 'Aucun node en ligne ne peut donner de GPU à ses conteneurs.'}</strong>
+        <strong>{nodeId ? t('Le node {name} ne peut pas donner de GPU à ses conteneurs.', { name: node?.nodeName ?? '' }) : t('Aucun node en ligne ne peut donner de GPU à ses conteneurs.')}</strong>
         {(nodeId ? (node ? [node] : []) : nodesGpus).map((n) => (
           <small key={n.nodeId}>
             {n.nodeName} : {why(n)}
           </small>
         ))}
-        <small>Il faut un GPU NVIDIA, son pilote et le NVIDIA Container Toolkit (inclus dans Docker Desktop avec WSL2). Nodes › Vérifier relance la détection.</small>
+        <small>{t('Il faut un GPU NVIDIA, son pilote et le NVIDIA Container Toolkit (inclus dans Docker Desktop avec WSL2). Nodes › Vérifier relance la détection.')}</small>
       </div>
     )
   }
@@ -1847,30 +1844,30 @@ function GpuSection({ value, onChange, nodeId, disabled }: { value?: GpuRequest;
   return (
     <details className="field" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        Ressources matérielles <span className="muted">· {summary}</span>
+        {t('Ressources matérielles')} <span className="muted">· {summary}</span>
       </summary>
       <div className="env-list">
         <div className="setting-row small-setting">
           <span className="header-title">
-            <strong>Utiliser un GPU</strong>
+            <strong>{t('Utiliser un GPU')}</strong>
             <span className="muted"> NVIDIA</span>
           </span>
           <Switch
             checked={!!value}
             disabled={disabled || (!value && !usable)}
             onChange={(on) => onChange(on ? { vendor: 'nvidia', all: true } : undefined)}
-            label="Utiliser un GPU"
+            label={t('Utiliser un GPU')}
           />
         </div>
-        {!nodesGpus && open && <small className="muted">Lecture des GPU des nodes…</small>}
+        {!nodesGpus && open && <small className="muted">{t('Lecture des GPU des nodes…')}</small>}
         {state}
         {value && usable && node && (
           <div className="gpu-choice" role="radiogroup" aria-label="GPU">
             <label className={`check ${choice === 'all' ? 'on' : ''}`}>
               <input type="radio" name="gpu" checked={choice === 'all'} onChange={() => onChange({ vendor: 'nvidia', all: true })} disabled={disabled} />
               <span>
-                Tous les GPU du node {node.nodeName}
-                <small>{node.gpus.length ? node.gpus.map(gpuLabel).join(' · ') : 'le node n’a pas pu les lister'}</small>
+                {t('Tous les GPU du node {name}', { name: node.nodeName })}
+                <small>{node.gpus.length ? node.gpus.map(gpuLabel).join(' · ') : t('le node n’a pas pu les lister')}</small>
               </span>
             </label>
             {node.gpus.map((g) => (
@@ -1885,8 +1882,8 @@ function GpuSection({ value, onChange, nodeId, disabled }: { value?: GpuRequest;
           </div>
         )}
         <small>
-          Un accès, pas une réservation : d’autres apps peuvent utiliser le même GPU et sa mémoire en même temps.
-          {value && !nodeId && node && usable ? ` L’app ira sur le node ${node.nodeName}, qui a ce GPU.` : ''}
+          {t('Un accès, pas une réservation : d’autres apps peuvent utiliser le même GPU et sa mémoire en même temps.')}
+          {value && !nodeId && node && usable ? ` ${t('L’app ira sur le node {name}, qui a ce GPU.', { name: node.nodeName })}` : ''}
         </small>
       </div>
     </details>
@@ -1909,19 +1906,22 @@ type Measures = {
   startedAt?: number
 }
 
-const cores = (n: number) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: n < 10 ? 2 : 1 })} cœur${n >= 2 ? 's' : ''}`
+const cores = (n: number) => {
+  const shown = formatNumber(n, { maximumFractionDigits: n < 10 ? 2 : 1 })
+  return n >= 2 ? t('{n} cœurs', { n: shown }) : t('{n} cœur', { n: shown })
+}
 
 /**
  * CPU is measured in percent of one core, as docker stats shows it: 908 % is 9.08 cores busy. It is shown in
  * cores, with what the container may use: its CPU limit, or else the whole machine (Forgeyard sets no limit).
  */
 function cpuCapacity(m: Measures): { cores: number; of: string } | null {
-  if (m.cpuLimit) return { cores: m.cpuLimit, of: `de sa limite (${cores(m.cpuLimit)})` }
-  if (m.cpuCores) return { cores: m.cpuCores, of: `de la machine (${cores(m.cpuCores)})` }
+  if (m.cpuLimit) return { cores: m.cpuLimit, of: t('de sa limite ({cores})', { cores: cores(m.cpuLimit) }) }
+  if (m.cpuCores) return { cores: m.cpuCores, of: t('de la machine ({cores})', { cores: cores(m.cpuCores) }) }
   return null
 }
 
-const timeFormat = (t: number) => new Date(t * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const timeFormat = (unix: number) => formatTime(unix, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 function Observability({ m }: { m: Measures }) {
   const [usage, setUsage] = useState<AppUsage | null>(null)
@@ -1947,14 +1947,14 @@ function Observability({ m }: { m: Measures }) {
           <div className="k">CPU</div>
           <div className="v">{measured ? cores((m.cpuPercent ?? 0) / 100) : '–'}</div>
           {measured && (
-            <small className="tile-sub" title="Comme docker stats : 100 % = un cœur entier">
-              {(m.cpuPercent ?? 0).toFixed(0)} % d’un cœur
+            <small className="tile-sub" title={t('Comme docker stats : 100 % = un cœur entier')}>
+              {t('{n} % d’un cœur', { n: (m.cpuPercent ?? 0).toFixed(0) })}
               {capacity && ` · ${Math.round((m.cpuPercent ?? 0) / capacity.cores)} % ${capacity.of}`}
             </small>
           )}
         </div>
         <div className="tile">
-          <div className="k">Mémoire</div>
+          <div className="k">{t('Mémoire')}</div>
           <div className="v">
             {measured ? formatBytes(m.memoryUsedBytes!) : '–'} {limit > 0 && <small>/ {formatBytes(limit)}</small>}
           </div>
@@ -1962,11 +1962,11 @@ function Observability({ m }: { m: Measures }) {
         {m.lifecycle && (
           <>
             <div className="tile">
-              <div className="k">Redémarrages</div>
+              <div className="k">{t('Redémarrages')}</div>
               <div className={`v ${m.restartCount ? 'v-down' : ''}`}>{m.restartCount ?? 0}</div>
             </div>
             <div className="tile">
-              <div className="k">Démarrée</div>
+              <div className="k">{t('Démarrée')}</div>
               <div className="v v-small">{m.running && m.startedAt ? since(m.startedAt) : '–'}</div>
             </div>
           </>
@@ -1974,15 +1974,15 @@ function Observability({ m }: { m: Measures }) {
       </div>
       {m.running && !measured && (
         <p className="hint">
-          Pas de mesure pour l’instant. Si ça dure, Docker ne fournit pas l’utilisation de ce conteneur sur ce node : vérifiez avec{' '}
-          <code>docker stats --no-stream</code> sur la machine.
+          {t('Pas de mesure pour l’instant. Si ça dure, Docker ne fournit pas l’utilisation de ce conteneur sur ce node : vérifiez avec')}{' '}
+          <code>docker stats --no-stream</code> {t('sur la machine.')}
         </p>
       )}
       <section className="panel chart-panel">
         <div className="chart-head">
           <h2>CPU</h2>
           <span className="muted">
-            dernière heure · en cœurs (moyenne par 15 s){capacity ? ` · capacité ${cores(capacity.cores)}` : ''}
+            {t('dernière heure · en cœurs (moyenne par 15 s)')}{capacity ? ` · ${t('capacité {cores}', { cores: cores(capacity.cores) })}` : ''}
           </span>
         </div>
         <AreaChart
@@ -1991,23 +1991,23 @@ function Observability({ m }: { m: Measures }) {
           format={(v) => cores(v) + (capacity ? ` (${Math.round((v / capacity.cores) * 100)} % ${capacity.of})` : '')}
           max={0.05}
           reference={capacity ? { value: capacity.cores, label: cores(capacity.cores) } : undefined}
-          label="CPU sur la dernière heure"
+          label={t('CPU sur la dernière heure')}
           timeFormat={timeFormat}
         />
       </section>
       {usage?.gpus?.map((g) => <GpuPanel key={g.id} gpu={g} />)}
       <section className="panel chart-panel">
         <div className="chart-head">
-          <h2>Mémoire</h2>
-          <span className="muted">dernière heure{limit > 0 ? ` · limite ${formatBytes(limit)}` : ''}</span>
+          <h2>{t('Mémoire')}</h2>
+          <span className="muted">{t('dernière heure')}{limit > 0 ? ` · ${t('limite {size}', { size: formatBytes(limit) })}` : ''}</span>
         </div>
         <AreaChart
           values={samples.map((s) => s.mem)}
           times={times}
-          format={(v) => formatBytes(v) + (limit > 0 ? ` (${Math.round((v / limit) * 100)} % de la limite)` : '')}
+          format={(v) => formatBytes(v) + (limit > 0 ? ` (${t('{n} % de la limite', { n: Math.round((v / limit) * 100) })})` : '')}
           max={limit || undefined}
           color="var(--warn)"
-          label="Mémoire sur la dernière heure"
+          label={t('Mémoire sur la dernière heure')}
           timeFormat={timeFormat}
         />
       </section>
@@ -2035,14 +2035,14 @@ export function Events({ eventsKey, load }: { eventsKey: string; load: () => Pro
 
   if (error) return <p className="error">{error}</p>
   if (!events) return null
-  if (events.length === 0) return <div className="empty-state">Aucun événement pour le moment : démarrages, arrêts, crashs et changements s’afficheront ici.</div>
+  if (events.length === 0) return <div className="empty-state">{t('Aucun événement pour le moment : démarrages, arrêts, crashs et changements s’afficheront ici.')}</div>
   const tones = { info: '', success: 'up', warning: 'warn', error: 'down' }
   return (
     <ol className="panel events">
       {events.map((e, i) => (
         <li key={i}>
           <time dateTime={new Date(e.at * 1000).toISOString()}>
-            {new Date(e.at * 1000).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+            {formatDateTime(e.at, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
           </time>
           <Dot tone={tones[e.kind]} />
           <span>{e.message}</span>
@@ -2061,7 +2061,7 @@ function DetailTabs({
   withAccess,
 }: {
   tab: DetailTab
-  onTab: (t: DetailTab) => void
+  onTab: (tab: DetailTab) => void
   label: string
   withTerminal?: boolean
   withNetwork?: boolean
@@ -2071,12 +2071,12 @@ function DetailTabs({
     <div className="segmented" role="tablist" aria-label={label}>
       {(
         [
-          ['observability', 'Observabilité'],
-          ['logs', 'Logs'],
-          ...(withTerminal ? ([['terminal', 'Terminal']] as const) : []),
-          ...(withNetwork ? ([['network', 'Réseau']] as const) : []),
-          ['events', 'Événements'],
-          ...(withAccess ? ([['access', 'Accès']] as const) : []),
+          ['observability', t('Observabilité')],
+          ['logs', t('Logs')],
+          ...(withTerminal ? ([['terminal', t('Terminal')]] as const) : []),
+          ...(withNetwork ? ([['network', t('Réseau')]] as const) : []),
+          ['events', t('Événements')],
+          ...(withAccess ? ([['access', t('Accès')]] as const) : []),
         ] as const
       ).map(([value, text]) => (
         <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? 'on' : ''} onClick={() => onTab(value)}>
@@ -2113,13 +2113,13 @@ function ContainerDetail({ container: c, superadmin, onChange, go }: { container
     <div className="detail">
       <aside className="panel detail-side">
         <a href="#/apps" className="back-link" onClick={() => go('apps')}>
-          ← Apps
+          {t('← Apps')}
         </a>
         <div className="detail-title">
           <AppLogo url={c.logoUrl} name={c.name} size={52} />
           <div>
             <h1>
-              {c.name} <span className="badge">externe</span>
+              {c.name} <span className="badge">{t('externe')}</span>
             </h1>
             <span className={`state-line state-${tone}`}>
               <Dot tone={tone} />
@@ -2127,21 +2127,21 @@ function ContainerDetail({ container: c, superadmin, onChange, go }: { container
             </span>
           </div>
         </div>
-        <p className="hint">Conteneur lancé hors de Forgeyard (à la main, par docker compose…). Il appartient au superadmin.</p>
+        <p className="hint">{t('Conteneur lancé hors de Forgeyard (à la main, par docker compose…). Il appartient au superadmin.')}</p>
         <dl className="kv">
           <dt>Image</dt>
           <dd className="mono">{c.image}</dd>
           <dt>Node</dt>
           <dd>{c.nodeName}</dd>
           <dt>Ports</dt>
-          <dd>{c.ports.length ? c.ports.join(', ') : 'aucun publié'}</dd>
+          <dd>{c.ports.length ? c.ports.join(', ') : t('aucun publié')}</dd>
           {c.composeProject && (
             <>
               <dt>Compose</dt>
               <dd>{c.composeProject}</dd>
             </>
           )}
-          <dt>Propriétaire</dt>
+          <dt>{t('Propriétaire')}</dt>
           <dd>{c.ownerName}</dd>
         </dl>
         {error && <p className="error">{error}</p>}
@@ -2151,24 +2151,24 @@ function ContainerDetail({ container: c, superadmin, onChange, go }: { container
             {up ? (
               <>
                 <button type="button" className="btn" disabled={busy} onClick={() => act('stop')}>
-                  Arrêter
+                  {t('Arrêter')}
                 </button>
                 <button type="button" className="btn" disabled={busy} onClick={() => act('restart')}>
-                  Redémarrer
+                  {t('Redémarrer')}
                 </button>
               </>
             ) : (
               <button type="button" className="btn btn-primary detail-actions-wide" disabled={busy} onClick={() => act('start')}>
-                Démarrer
+                {t('Démarrer')}
               </button>
             )}
           </div>
         ) : (
-          <p className="muted">Seul le superadmin peut agir sur ce conteneur.</p>
+          <p className="muted">{t('Seul le superadmin peut agir sur ce conteneur.')}</p>
         )}
       </aside>
       <main className="detail-main">
-        <DetailTabs tab={tab} onTab={setTab} label="Vues du conteneur" withTerminal={superadmin} />
+        <DetailTabs tab={tab} onTab={setTab} label={t('Vues du conteneur')} withTerminal={superadmin} />
         {tab === 'observability' && (
           <Observability
             m={{
@@ -2186,15 +2186,15 @@ function ContainerDetail({ container: c, superadmin, onChange, go }: { container
           (superadmin ? (
             <Logs url={`/api/admin/nodes/${c.nodeId}/containers/${c.id}/logs`} />
           ) : (
-            <div className="empty-state">Les logs des conteneurs externes sont réservés au superadmin.</div>
+            <div className="empty-state">{t('Les logs des conteneurs externes sont réservés au superadmin.')}</div>
           ))}
         {tab === 'terminal' &&
           (c.state === 'running' ? (
-            <Suspense fallback={<div className="empty-state">Chargement du terminal…</div>}>
+            <Suspense fallback={<div className="empty-state">{t('Chargement du terminal…')}</div>}>
               <Terminal path={`/api/admin/nodes/${c.nodeId}/containers/${c.id}/terminal`} />
             </Suspense>
           ) : (
-            <div className="empty-state">Le conteneur doit être en marche pour ouvrir un terminal.</div>
+            <div className="empty-state">{t('Le conteneur doit être en marche pour ouvrir un terminal.')}</div>
           ))}
         {tab === 'events' && <Events eventsKey={`c-${c.nodeId}-${c.name}`} load={() => api.containerEvents(c)} />}
       </main>
@@ -2211,7 +2211,7 @@ function splitTime(text: string): { time?: string; text: string } {
   const m = stamped.exec(text)
   if (!m) return { text }
   const d = new Date(m[1] + 'Z')
-  const time = d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const time = formatDateTime(d.getTime() / 1000, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
   return { time, text: m[2] }
 }
 
@@ -2283,18 +2283,18 @@ export function Logs({ url }: { url: string }) {
         {live ? (
           <span className="live-status">
             <span className={`dot ${connected ? 'dot-up' : 'dot-warn'}`} />
-            {connected ? 'En direct' : 'Reconnexion…'}
+            {connected ? t('En direct') : t('Reconnexion…')}
           </span>
         ) : (
-          <span className="live-status">En pause</span>
+          <span className="live-status">{t('En pause')}</span>
         )}
         <span className="spacer" />
         <button type="button" className="btn btn-ghost btn-small" disabled={lines.length === 0} onClick={() => setLines([])}>
-          Effacer
+          {t('Effacer')}
         </button>
         <label className="toggle">
           <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
-          En direct
+          {t('En direct')}
         </label>
       </div>
       <pre
@@ -2306,7 +2306,7 @@ export function Logs({ url }: { url: string }) {
         }}
       >
         {lines.length === 0 ? (
-          <span className="log-muted">Aucune ligne pour le moment.</span>
+          <span className="log-muted">{t('Aucune ligne pour le moment.')}</span>
         ) : (
           lines.map((l, i) => (
             <span key={i} className={l.stderr ? 'log-err' : undefined}>
@@ -2375,15 +2375,15 @@ export function LogoChooser({
   return (
     <>
       <Modal
-        title={`Logo de « ${name} »`}
+        title={t('Logo de « {name} »', { name })}
         onClose={onClose}
         footer={
           <>
             <button type="button" className="btn" onClick={onClose} disabled={busy}>
-              Annuler
+              {t('Annuler')}
             </button>
             <button type="button" className="btn btn-primary" onClick={save} disabled={busy || (mode === 'custom' && !hasPicture)}>
-              Enregistrer
+              {t('Enregistrer')}
             </button>
           </>
         }
@@ -2391,7 +2391,7 @@ export function LogoChooser({
         {option(
           'auto',
           autoPreview,
-          'Automatique',
+          t('Automatique'),
           autoText,
         )}
         {option(
@@ -2405,20 +2405,20 @@ export function LogoChooser({
               ↑
             </span>
           ),
-          'Mon image',
-          'PNG, JPEG, WebP ou GIF, cadrée en carré.',
+          t('Mon image'),
+          t('PNG, JPEG, WebP ou GIF, cadrée en carré.'),
           hasPicture && (
             <button type="button" className="link-btn" onClick={() => file.current?.click()}>
-              Choisir une autre image
+              {t('Choisir une autre image')}
             </button>
           ),
         )}
         {option(
           'initial',
           <AppLogo name={name} color={color || undefined} size={48} />,
-          'Initiale et couleur',
-          'La première lettre du nom sur une couleur.',
-          <span className="color-swatches" role="radiogroup" aria-label="Couleur">
+          t('Initiale et couleur'),
+          t('La première lettre du nom sur une couleur.'),
+          <span className="color-swatches" role="radiogroup" aria-label={t('Couleur')}>
             {LOGO_COLORS.map((c) => (
               <button
                 key={c}
@@ -2452,7 +2452,7 @@ export function LogoChooser({
       {cropping && (
         <ImageCropper
           file={cropping}
-          title="Cadrer le logo"
+          title={t('Cadrer le logo')}
           outWidth={256}
           outHeight={256}
           onCancel={() => setCropping(null)}
@@ -2500,25 +2500,25 @@ function MoveApp({ app, onClose, onMoved }: { app: App; onClose: () => void; onM
 
   return (
     <Modal
-      title={`Déplacer « ${app.name} »`}
-      subtitle={`Aujourd’hui sur ${app.nodeName}.`}
+      title={t('Déplacer « {name} »', { name: app.name })}
+      subtitle={t('Aujourd’hui sur {node}.', { node: app.nodeName })}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
-            Annuler
+            {t('Annuler')}
           </button>
           <button type="button" className="btn btn-primary" onClick={move} disabled={busy || !nodeId || (hasData && !leaveData)}>
-            Déplacer
+            {t('Déplacer')}
           </button>
         </>
       }
     >
       {choices && choices.length === 0 ? (
-        <p className="muted">Aucun autre node en ligne.</p>
+        <p className="muted">{t('Aucun autre node en ligne.')}</p>
       ) : (
         <label className="field">
-          <span>Vers</span>
+          <span>{t('Vers')}</span>
           <select value={nodeId} onChange={(e) => setNodeId(Number(e.target.value))}>
             {(choices ?? []).map((c) => (
               <option key={c.id} value={c.id}>
@@ -2529,16 +2529,13 @@ function MoveApp({ app, onClose, onMoved }: { app: App; onClose: () => void; onM
         </label>
       )}
       <p className="muted">
-        L’app démarre sur le nouveau node pendant que l’ancien continue de la servir ; l’ancien l’arrête dès qu’elle est en ligne. Si les
-        deux nodes n’ont pas la même IP publique, son DNS change et l’ancien la garde encore quelques minutes. Les données écrites dans le
-        conteneur ne suivent pas.
+        {t('L’app démarre sur le nouveau node pendant que l’ancien continue de la servir ; l’ancien l’arrête dès qu’elle est en ligne. Si les deux nodes n’ont pas la même IP publique, son DNS change et l’ancien la garde encore quelques minutes. Les données écrites dans le conteneur ne suivent pas.')}
       </p>
       {hasData && (
         <label className="check-line warn-box">
           <input type="checkbox" checked={leaveData} onChange={(e) => setLeaveData(e.target.checked)} />
           <span>
-            L’app repart <strong>sans ses données</strong> sur le nouveau node : ses volumes ({app.volumes.map((v) => v.path).join(', ')}) restent sur{' '}
-            {app.nodeName}, où ils sont gardés jusqu’à la suppression de l’app.
+            {t('L’app repart')} <strong>{t('sans ses données')}</strong> {t('sur le nouveau node : ses volumes ({paths}) restent sur {node}, où ils sont gardés jusqu’à la suppression de l’app.', { paths: app.volumes.map((v) => v.path).join(', '), node: app.nodeName })}
           </span>
         </label>
       )}
