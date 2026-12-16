@@ -546,6 +546,8 @@ export function ProjectFormModal({
   const missing = variables.filter((v) => !(v.name in vars) && !keep.includes(v.name))
   const requiredNames = variables.filter((v) => v.required).map((v) => v.name)
   const requiredMissing = requiredNames.filter((name) => !vars[name] && !keep.includes(name))
+  // Variables are filled at the "Configurer le projet" step: their errors wait until then.
+  const fileErrors = errors.filter((e) => !missing.some((m) => e.message.includes(m.name)))
 
   function goToLine(line: number) {
     const ta = editor.current
@@ -730,7 +732,7 @@ export function ProjectFormModal({
           <small>{t('Les règles locales analysent les ports et les ressources. Le fichier n’est pas enregistré avant ta confirmation.')}</small>
         </label>
         <BindHelper compose={compose} setCompose={setCompose} />
-        {errors.length > 0 && <ul className="compose-errors" aria-live="polite">{errors.map((e, i) => <li key={i}>{e.line > 0 && <button type="button" className="link-button" onClick={() => goToLine(e.line)}>{t('ligne {n}', { n: e.line })}</button>}<span>{e.message}</span></li>)}</ul>}
+        {fileErrors.length > 0 && <ul className="compose-errors" aria-live="polite">{fileErrors.map((e, i) => <li key={i}>{e.line > 0 && <button type="button" className="link-button" onClick={() => goToLine(e.line)}>{t('ligne {n}', { n: e.line })}</button>}<span>{e.message}</span></li>)}</ul>}
       </>}
       {flowStep === 1 && <>
         <div className="compose-step-heading"><span className="aside-label">{t('Étape {step} sur {total}', { step: 2, total: 4 })}</span><h3>{t('Relire l’adaptation proposée')}</h3><p>{t('Les ports déclarés deviennent privés au projet. Choisis au plus un service à publier en HTTPS.')}</p></div>
