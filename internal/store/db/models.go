@@ -56,6 +56,8 @@ type App struct {
 	CpuMillis      int64
 	PinnedImage    string
 	DeployedBy     sql.NullInt64
+	Github         string
+	GithubState    string
 }
 
 type AppEvent struct {
@@ -90,6 +92,7 @@ type AppVersion struct {
 	RunUser     string
 	DeployedBy  sql.NullInt64
 	OnlineAt    int64
+	Github      string
 }
 
 type Avatar struct {
@@ -154,6 +157,17 @@ type ContainerEvent struct {
 	At      int64
 	Kind    string
 	Message string
+}
+
+type GithubDelivery struct {
+	ID         string
+	ReceivedAt int64
+}
+
+type GithubUser struct {
+	UserID      int64
+	Login       string
+	TokenSealed string
 }
 
 type ImageLogo struct {

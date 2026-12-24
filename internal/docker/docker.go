@@ -263,8 +263,13 @@ func (c *Client) Build(ctx context.Context, tag, dockerfile string) error {
 	if err := tw.Close(); err != nil {
 		return err
 	}
-	q := url.Values{"t": {tag}, "pull": {"1"}, "rm": {"1"}, "forcerm": {"1"}}
-	resp, err := c.doRaw(ctx, http.MethodPost, "/build?"+q.Encode(), "application/x-tar", &buf)
+	return c.BuildContext(ctx, tag, "Dockerfile", &buf)
+}
+
+// BuildContext is Build with other files: a tar archive holding them and the Dockerfile, at that path.
+func (c *Client) BuildContext(ctx context.Context, tag, dockerfile string, archive io.Reader) error {
+	q := url.Values{"t": {tag}, "dockerfile": {dockerfile}, "pull": {"1"}, "rm": {"1"}, "forcerm": {"1"}}
+	resp, err := c.doRaw(ctx, http.MethodPost, "/build?"+q.Encode(), "application/x-tar", archive)
 	if err != nil {
 		return err
 	}
