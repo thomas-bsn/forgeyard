@@ -15,3 +15,8 @@ CREATE TRIGGER apps_last_id AFTER INSERT ON apps
 BEGIN
     UPDATE app_ids SET last = max(last, NEW.id);
 END;
+
+-- A GitHub delivery is kept with what it says (event is its kind, body the part Forgeyard reads) until it is
+-- handled, then both are emptied: a server that stops in between handles it at its next start.
+ALTER TABLE github_deliveries ADD COLUMN event TEXT NOT NULL DEFAULT '';
+ALTER TABLE github_deliveries ADD COLUMN body TEXT NOT NULL DEFAULT '';

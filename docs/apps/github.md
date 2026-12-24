@@ -35,6 +35,9 @@ Une app existante passe à GitHub dans sa Configuration, par son propriétaire o
 - **Redéployer** prend le dernier commit de la branche. Démarrer et les autres réglages gardent le commit en place.
 - **Revenir à une version** relance son commit ; le push suivant déploie de nouveau le dernier.
 - Un push n'est **pas** déployé, avec un événement qui dit pourquoi, si l'app est arrêtée ou suspendue, si son propriétaire est suspendu, si ses dossiers de l'hôte ont été révoqués, ou si GitHub refuse l'accès au dépôt.
+- Un server arrêté avant d'avoir traité un push le traite à son retour. Renvoyer une livraison depuis GitHub n'a d'effet que si elle n'a jamais été traitée : un ancien push renvoyé n'annule pas un retour à une version.
+- Une fois l'app en ligne, le commit reste vert, même si le conteneur a une erreur plus tard.
+- Si l'app GitHub est réinstallée, ou le dépôt donné à un autre compte, les push ne sont plus déployés : un événement le dit (une fois par jour au plus). Choisissez de nouveau le dépôt dans la Configuration.
 - Désinstaller l'app GitHub, lui retirer le dépôt ou le supprimer laisse un événement ; l'app continue de tourner.
 
 ## Qui peut déployer quoi
@@ -52,6 +55,5 @@ Une app existante passe à GitHub dans sa Configuration, par son propriétaire o
 - 2 Go et 200 000 fichiers au plus par dépôt.
 - L'agent du node doit être à jour, sinon Forgeyard refuse avec un message.
 - Une app avec des dossiers de l'hôte se crée d'abord depuis une image, puis passe à GitHub.
-- Un server arrêté juste après avoir répondu à GitHub perd ce push, et renvoyer la même livraison depuis GitHub n'a pas d'effet : cliquez sur Redéployer.
 
 Code : `internal/github` (API de GitHub), `internal/api/github.go`, `internal/agent/github.go`, `web/src/GithubPick.tsx`.

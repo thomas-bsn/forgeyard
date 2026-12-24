@@ -521,9 +521,9 @@ func (s *Server) checkGithubProver(ctx context.Context, a db.App, src githubSour
 	if err != nil {
 		return err
 	}
-	if have, err := s.roleOn(ctx, u, appResource(a)); err != nil {
+	if allowed, err := s.can(ctx, u, appResource(a), actGithub); err != nil {
 		return err
-	} else if have < roleOwner || u.Disabled != 0 {
+	} else if !allowed || u.Disabled != 0 {
 		return errGithubProver
 	}
 	return nil
@@ -561,9 +561,9 @@ func (s *Server) githubAppHead(ctx context.Context, a db.App, src githubSource) 
 }
 
 // agentIgnoresGithub tells whether a connected node's agent is too old to build an app from GitHub.
-func (s *Server) agentIgnoresGithub(nodeID int64, source string) bool {
+func (s *Server) agentIgnoresGithub(nodeID int64) bool {
 	live, online := s.nodes.Live(nodeID)
-	return source != "" && online && !live.Github
+	return online && !live.Github
 }
 
 // githubSpec is what a node builds an app from. The token goes only to the node of the app, until the
@@ -638,15 +638,20 @@ func (s *Server) handleGithubWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "signature invalide")
 		return
 	}
-	// A body is held in memory before its signature can be checked: a few at a time, not for long.
-	select {
-	case s.githubDeliveries <- struct{}{}:
-		defer func() { <-s.githubDeliveries }()
-	default:
-		writeError(w, http.StatusServiceUnavailable, "trop de requêtes en même temps")
-		return
+	// A body is held in memory before its signature can be checked: not for long (GitHub itself gives up after 10
+	// seconds), and only a few of the big ones at a time. The others cost no more than any request of the API, so
+	// that unfinished ones cannot keep a push out.
+	// shortcut: a push of more than 1 MiB can still be kept out by unsigned big bodies, parse it as it comes if it matters.
+	if r.ContentLength < 0 || r.ContentLength > maxBodyBytes {
+		select {
+		case s.githubBigBodies <- struct{}{}:
+			defer func() { <-s.githubBigBodies }()
+		default:
+			writeError(w, http.StatusServiceUnavailable, "trop de requêtes en même temps")
+			return
+		}
 	}
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second))
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, githubMaxDelivery))
 	if errors.As(err, new(*http.MaxBytesError)) {
 		writeError(w, http.StatusRequestEntityTooLarge, "requête trop grosse")
@@ -669,7 +674,8 @@ func (s *Server) handleGithubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	n, err := s.store.AddGithubDelivery(ctx, db.AddGithubDeliveryParams{ID: id, ReceivedAt: now.Unix()})
+	kind := r.Header.Get("X-GitHub-Event")
+	n, err := s.store.AddGithubDelivery(ctx, db.AddGithubDeliveryParams{ID: id, ReceivedAt: now.Unix(), Event: kind, Body: string(must(json.Marshal(ev)))})
 	if err == nil {
 		err = s.store.PruneGithubDeliveries(ctx, now.AddDate(0, -1, 0).Unix())
 	}
@@ -678,19 +684,46 @@ func (s *Server) handleGithubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if n > 0 {
-		// shortcut: a server stopped right after its answer loses the push, keep a queue if it matters (redeploying catches up).
-		go s.onGithubEvent(r.Header.Get("X-GitHub-Event"), ev)
+		go s.handleGithubDelivery(id, kind, ev)
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func (s *Server) onGithubEvent(kind string, ev githubEvent) {
+// GithubDeliveries handles the deliveries a stopped server had accepted without finishing them.
+func (s *Server) GithubDeliveries(ctx context.Context) {
+	list, err := s.store.ListGithubDeliveriesToHandle(ctx)
+	if err != nil {
+		s.logger.Error("reading the GitHub deliveries to handle failed", "err", err)
+		return
+	}
+	for _, d := range list {
+		var ev githubEvent
+		if err := json.Unmarshal([]byte(d.Body), &ev); err != nil {
+			s.logger.Error("reading a GitHub delivery failed", "id", d.ID, "err", err)
+			continue
+		}
+		s.handleGithubDelivery(d.ID, d.Event, ev)
+	}
+}
+
+// handleGithubDelivery does the work of a delivery, then marks it so that it is never done again: sent again, an
+// old push would undo a rollback.
+func (s *Server) handleGithubDelivery(id, kind string, ev githubEvent) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	err := s.onGithubEvent(ctx, kind, ev)
+	if err == nil {
+		err = s.store.GithubDeliveryHandled(ctx, id)
+	}
+	if err != nil {
+		s.logger.Error("handling a GitHub delivery failed", "id", id, "event", kind, "err", err)
+	}
+}
+
+func (s *Server) onGithubEvent(ctx context.Context, kind string, ev githubEvent) error {
 	apps, err := s.store.ListGithubApps(ctx)
 	if err != nil {
-		s.logger.Error("handling a GitHub delivery failed", "event", kind, "err", err)
-		return
+		return err
 	}
 	lost := "" // why the repositories are out of reach
 	about := func(src *githubSource) bool { return src.RepoID == ev.Repository.ID }
@@ -698,14 +731,21 @@ func (s *Server) onGithubEvent(kind string, ev githubEvent) {
 	case kind == "push":
 		branch, ok := strings.CutPrefix(ev.Ref, "refs/heads/")
 		if !ok || ev.Deleted {
-			return
+			return nil
 		}
+		var failed error
 		for _, a := range apps {
-			if src := githubOf(a.Github); src != nil && about(src) && src.InstallationID == ev.Installation.ID && src.Branch == branch {
-				s.deployPush(ctx, a.ID, *src)
+			src := githubOf(a.Github)
+			if src == nil || !about(src) || src.Branch != branch {
+				continue
 			}
+			if src.InstallationID != ev.Installation.ID {
+				s.githubMoved(ctx, a.ID, src.Branch)
+				continue
+			}
+			failed = errors.Join(failed, s.deployPush(ctx, a.ID, *src))
 		}
-		return
+		return failed
 	case kind == "installation" && ev.Action == "deleted":
 		lost = "l'app GitHub a été désinstallée"
 		about = func(*githubSource) bool { return true }
@@ -725,7 +765,7 @@ func (s *Server) onGithubEvent(kind string, ev githubEvent) {
 	case kind == "repository" && ev.Action == "deleted":
 		lost = "le dépôt GitHub a été supprimé"
 	default:
-		return
+		return nil
 	}
 	s.forgetGithubTokens(ev.Installation.ID)
 	for _, a := range apps {
@@ -733,48 +773,63 @@ func (s *Server) onGithubEvent(kind string, ev githubEvent) {
 			s.appEvent(a.ID, eventWarning, "Plus de déploiement automatique depuis "+src.Repo+" : "+lost)
 		}
 	}
+	return nil
+}
+
+// githubMoved says, once a day at most, that an app no longer follows its repository: installed again or given
+// to another account, it has another installation, which nobody proved they may use for this app.
+func (s *Server) githubMoved(ctx context.Context, appID int64, branch string) {
+	msg := "Push sur " + branch + " non déployé : l'app GitHub a été réinstallée ou le dépôt a changé de compte, choisissez de nouveau le dépôt dans la Configuration"
+	n, err := s.store.CountAppEventsSince(ctx, db.CountAppEventsSinceParams{AppID: appID, Message: msg, At: time.Now().AddDate(0, 0, -1).Unix()})
+	if err != nil {
+		s.logger.Error("reading an app's events failed", "app_id", appID, "err", err)
+	} else if n == 0 {
+		s.appEvent(appID, eventWarning, msg)
+	}
 }
 
 // deployPush deploys the head of an app's branch after a push. It reads the head itself: deliveries come in
-// any order. The app's reservation does not change, so there is no room to check.
-func (s *Server) deployPush(ctx context.Context, appID int64, pushed githubSource) {
+// any order. The app's reservation does not change, so there is no room to check. An error means the push was not handled: it may be sent again.
+func (s *Server) deployPush(ctx context.Context, appID int64, pushed githubSource) error {
 	ignored := func(why string) {
 		s.appEvent(appID, eventWarning, "Push sur "+pushed.Branch+" non déployé : "+why)
 	}
 	for range 5 {
 		a, err := s.store.GetApp(ctx, appID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil // deleted
+		}
 		if err != nil {
-			return // deleted
+			return err
 		}
 		src := githubOf(a.Github)
 		if !src.same(&pushed) {
-			return
+			return nil
 		}
 		owner, err := s.store.GetUserByID(ctx, a.OwnerID)
 		switch {
 		case err != nil:
-			s.logger.Error("deploying a push failed", "app", a.Name, "err", err)
-			return
+			return err
 		case owner.AppsSuspended != 0:
 			ignored(errSuspended)
-			return
+			return nil
 		case a.CrashSuspended != 0:
 			ignored("l'app est suspendue après ses crashs, redéployez-la")
-			return
+			return nil
 		case len(appBinds(a)) > 0 && a.BindAuthorized == 0:
 			ignored(errBindRevoked.Error())
-			return
+			return nil
 		case a.Running == 0:
 			ignored("l'app est arrêtée")
-			return
+			return nil
 		}
 		head, err := s.githubAppHead(ctx, a, *src)
 		if err != nil {
 			ignored(err.Error())
-			return
+			return nil
 		}
 		if head.Commit == src.Commit {
-			return
+			return nil
 		}
 		// Stopping, suspending the account and revoking host folders all stop the app: useGithubHead sees it.
 		err = s.store.InTx(ctx, func(q *db.Queries) error {
@@ -791,16 +846,16 @@ func (s *Server) deployPush(ctx context.Context, appID int64, pushed githubSourc
 			continue // another push or an edit came in between: look again
 		}
 		if err != nil {
-			s.logger.Error("deploying a push failed", "app", a.Name, "err", err)
-			return
+			return err
 		}
 		s.appEvent(a.ID, eventInfo, "Push sur "+head.Branch+" : déploiement du commit "+head.shortCommit())
 		s.logger.Info("app deployed by a push", "app", a.Name, "repo", head.Repo, "commit", head.Commit)
 		s.githubDeploying(a)
 		s.push(ctx, a.NodeID)
-		return
+		return nil
 	}
 	ignored("l'app change sans arrêt, redéployez-la")
+	return nil
 }
 
 // githubDeploying shows on GitHub that an app's current generation is being deployed.

@@ -280,7 +280,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID int64) (*agentpb.Desir
 		if s.agentIgnoresUser(nodeID, a.RunUser) || (len(overrides) > 0 && s.checkAppBackups(nodeID) != nil) {
 			running = false
 		}
-		if s.agentIgnoresGithub(nodeID, a.Github) {
+		if a.Github != "" && s.agentIgnoresGithub(nodeID) {
 			running = false
 		}
 		source, err := s.githubSpec(ctx, a, nodeID, running)
@@ -605,7 +605,7 @@ func (s *Server) toAppResponse(a db.App, ownerName string, ownerSuspended bool, 
 	if s.agentIgnoresUser(a.NodeID, a.RunUser) {
 		resp.State, resp.Error = "error", errAgentUser
 	}
-	if s.agentIgnoresGithub(a.NodeID, a.Github) {
+	if a.Github != "" && s.agentIgnoresGithub(a.NodeID) {
 		resp.State, resp.Error = "error", errAgentGithub
 	}
 	return resp
@@ -879,7 +879,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.GitHub != nil {
-		candidates = slices.DeleteFunc(candidates, func(n db.Node) bool { return s.agentIgnoresGithub(n.ID, "github") })
+		candidates = slices.DeleteFunc(candidates, func(n db.Node) bool { return s.agentIgnoresGithub(n.ID) })
 		if len(candidates) == 0 {
 			writeError(w, http.StatusConflict, errAgentGithub)
 			return
@@ -1044,7 +1044,7 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 		}
 	}
 	if in.GitHub != nil && !keepGithub {
-		if s.agentIgnoresGithub(a.NodeID, "github") {
+		if s.agentIgnoresGithub(a.NodeID) {
 			writeError(w, http.StatusConflict, errAgentGithub)
 			return
 		}

@@ -56,6 +56,23 @@ func (q *Queries) AddContainerEvent(ctx context.Context, arg AddContainerEventPa
 	return err
 }
 
+const countAppEventsSince = `-- name: CountAppEventsSince :one
+SELECT COUNT(*) FROM app_events WHERE app_id = ? AND message = ? AND at > ?
+`
+
+type CountAppEventsSinceParams struct {
+	AppID   int64
+	Message string
+	At      int64
+}
+
+func (q *Queries) CountAppEventsSince(ctx context.Context, arg CountAppEventsSinceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAppEventsSince, arg.AppID, arg.Message, arg.At)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const listAppEvents = `-- name: ListAppEvents :many
 SELECT id, app_id, at, kind, message, actor_id FROM app_events WHERE app_id = ? ORDER BY id DESC LIMIT ?
 `

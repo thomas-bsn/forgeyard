@@ -170,6 +170,8 @@ type ContainerEvent struct {
 type GithubDelivery struct {
 	ID         string
 	ReceivedAt int64
+	Event      string
+	Body       string
 }
 
 type GithubUser struct {
