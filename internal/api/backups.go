@@ -539,6 +539,7 @@ func (s *Server) checkAppBackups(nodeID int64) error {
 func (s *Server) runBackup(ctx context.Context, p db.BackupPolicy) {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
+	defer s.dropIfDeleted(p)
 	if err := s.store.StartBackupRun(ctx, db.StartBackupRunParams{LastRunAt: time.Now().Unix(), ID: p.ID}); err != nil {
 		s.logger.Error("starting a backup failed", "policy", p.ID, "err", err)
 		return
@@ -564,6 +565,19 @@ func (s *Server) runBackup(ctx context.Context, p db.BackupPolicy) {
 	s.logger.Info("backup done", "of", t.name(), "volume", p.Volume, "snapshot", snapshot)
 	if t.Service.ID != 0 {
 		s.appEvent(t.Service.ID, eventSuccess, "Volume "+p.Volume+" sauvegardé ("+snapshot+")")
+	}
+}
+
+// dropIfDeleted asks again to delete the volumes of an app deleted while one of them was saved or restored: a
+// volume in use could not go then, and a restored one has come since.
+func (s *Server) dropIfDeleted(p db.BackupPolicy) {
+	if !p.AppID.Valid {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := s.store.GetApp(ctx, p.AppID.Int64); errors.Is(err, sql.ErrNoRows) {
+		s.nodes.DropAppData(p.AppID.Int64)
 	}
 }
 
@@ -895,6 +909,7 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		s.backupMu.Lock()
 		defer s.backupMu.Unlock()
+		defer s.dropIfDeleted(p)
 		ctx, cancel := context.WithTimeout(context.Background(), backupTimeout)
 		defer cancel()
 		res, err := s.nodes.BackupJob(ctx, t.nodeID(), &agentpb.BackupJob{Op: "restore", Restic: b.restic(), Tag: t.tag(p.Volume),

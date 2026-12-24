@@ -45,7 +45,7 @@ Une sauvegarde qui échoue est notée sur le volume (avec l'erreur), devient un 
 
 Une fois prêt, **Utiliser ce volume** (avec confirmation) le met à la place du volume du projet : les services qui l'utilisent redémarrent dessus. L'ancien volume reste sur le node (supprimé avec le projet si on le demande alors). Le volume est marqué « restauré » sur la page du projet.
 
-Pour une app, c'est pareil : elle redémarre sur le volume restauré, et l'ancien reste sur le node. Supprimer l'app supprime tous ses volumes, remplacés et restaurés compris (les sauvegardes, elles, restent sur le stockage).
+Pour une app, c'est pareil : elle redémarre sur le volume restauré, et l'ancien reste sur le node. Supprimer l'app supprime tous ses volumes, remplacés et restaurés compris (les sauvegardes, elles, restent sur le stockage). Un volume en cours de sauvegarde ou de restauration est supprimé dès qu'elle est finie. Pour un projet supprimé pendant une sauvegarde ou une restauration, ou si le server s'arrête entre-temps, le volume reste sur le node : supprimez-le à la main (`docker volume rm`).
 
 ## Changement de node
 

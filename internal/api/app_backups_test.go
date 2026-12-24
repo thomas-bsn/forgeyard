@@ -299,6 +299,48 @@ func TestNewAppDoesNotGetADeletedAppsBackups(t *testing.T) {
 	}
 }
 
+// A volume being saved cannot be deleted with its app: it goes once the backup is over.
+func TestAppDeletedDuringItsBackup(t *testing.T) {
+	base, _, admin, fa := setupAppBackups(t, withAppBackups)
+	var app appResponse
+	postJSON(t, admin, base+"/api/apps", appInput{Name: "files", Image: "nginx", Port: 80, Volumes: []string{"/data"}}, &app)
+	appURL := base + "/api/apps/" + itoa(app.ID)
+	vols := readAppVolumes(t, admin, appURL)
+	putJSON(t, admin, appURL+"/backups/"+vols[0].Key, dailyPolicy, nil)
+	postJSON(t, admin, appURL+"/backups/"+vols[0].Key+"/run", struct{}{}, nil)
+	job := fa.backupJob(t)
+
+	drops := make(chan int64, 4)
+	go func() {
+		for {
+			msg, err := fa.stream.Recv()
+			if err != nil {
+				return
+			}
+			if d := msg.GetDropAppData(); d != nil {
+				drops <- d.GetAppId()
+			}
+		}
+	}()
+	dropped := func(when string) {
+		t.Helper()
+		select {
+		case id := <-drops:
+			if id != app.ID {
+				t.Fatalf("%s: app %d", when, id)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: nothing deleted", when)
+		}
+	}
+	if code := del(t, admin, appURL); code != http.StatusNoContent {
+		t.Fatalf("delete: %d", code)
+	}
+	dropped("with the app")
+	fa.answer(&agentpb.BackupResult{Id: job.GetId(), Snapshot: "abcdef0123"})
+	dropped("after the backup")
+}
+
 // An agent that does not know volume_overrides would start the app on its previous data.
 func TestAppBackupsNeedARecentAgent(t *testing.T) {
 	base, server, admin, fa := setupAppBackups(t)
