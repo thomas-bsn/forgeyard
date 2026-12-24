@@ -42,7 +42,7 @@ const (
 	actMembers       action = "members"
 	actEnvReveal     action = "env_reveal"
 	actTransferOwner action = "transfer_owner"
-	actGrantHost     action = "grant_host" // what runs on the host itself: GPUs
+	actGrantHost     action = "grant_host" // what runs on the host itself: GPUs, the user of an app with host folders
 )
 
 // minRole is the least role allowed to do each action. An action missing here is refused to everyone.

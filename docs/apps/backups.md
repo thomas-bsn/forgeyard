@@ -40,8 +40,8 @@ Une sauvegarde qui échoue est notée sur le volume (avec l'erreur), devient un 
 
 **Restaurer…** liste les sauvegardes du volume (date, taille) ; en choisir une la restaure **dans un volume neuf** du node (`forgeyard-stack-<id>-<volume>-<date>`, ou `forgeyard-app-<id>-<chemin>-<empreinte>-<date>`) : le volume en service n'est jamais écrasé.
 
-- **Fichiers** : restic y remet les fichiers, et le propriétaire du dossier lui-même (une app qui ne tourne pas en root doit pouvoir y écrire).
-- **Postgres** : restic remet le dump dans un volume temporaire, puis un postgres de **la même image** que le service démarre sur le volume neuf (avec les `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` et `PGDATA` du service), et `pg_restore` y charge le dump. Le conteneur s'arrête proprement : le volume est prêt.
+- **Fichiers** : restic y remet les fichiers avec leurs propriétaires (uid et gid) et leurs droits, ceux du dossier lui-même compris : une app qui tourne avec son propre utilisateur peut continuer à y écrire.
+- **Postgres** : restic remet le dump dans un volume temporaire, puis un postgres de **la même image** que le service démarre sur le volume neuf (avec les `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `PGDATA` et l'utilisateur du service), et `pg_restore` y charge le dump. Le conteneur s'arrête proprement : le volume est prêt.
 
 Une fois prêt, **Utiliser ce volume** (avec confirmation) le met à la place du volume du projet : les services qui l'utilisent redémarrent dessus. L'ancien volume reste sur le node (supprimé avec le projet si on le demande alors). Le volume est marqué « restauré » sur la page du projet.
 

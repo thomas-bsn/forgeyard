@@ -317,6 +317,21 @@ func (b *backupRun) restorePostgres(ctx context.Context, pg *agentpb.Postgres, t
 		return failed("restauration du dump", out)
 	}
 
+	if user := pg.GetRunAs(); user != "" {
+		// Postgres only starts on a folder its user owns, and without root it cannot take a new volume.
+		out, err := b.dc.Run(ctx, b.name, map[string]any{
+			"Image": pg.GetImage(), "User": "0:0", "Entrypoint": []string{"chown"}, "Cmd": []string{user, pg.GetDataPath()},
+			"Labels":     map[string]string{labelInternal: "backup"},
+			"HostConfig": map[string]any{"NetworkMode": "none", "Mounts": []map[string]any{{"Type": "volume", "Source": target, "Target": pg.GetDataPath()}}},
+		}, nil)
+		if err != nil {
+			return err
+		}
+		if out.ExitCode != 0 {
+			return failed("préparation du volume", out)
+		}
+	}
+
 	db := b.name + "-postgres"
 	env := []string{"POSTGRES_USER=" + pg.GetUser(), "POSTGRES_DB=" + pg.GetDatabase()}
 	if pg.GetPassword() != "" {
@@ -329,9 +344,10 @@ func (b *backupRun) restorePostgres(ctx context.Context, pg *agentpb.Postgres, t
 	}
 	b.dc.Remove(ctx, db)
 	if err := b.dc.Create(ctx, db, map[string]any{
-		"Image": pg.GetImage(), "Env": env, "Labels": map[string]string{labelInternal: "backup"},
+		"Image": pg.GetImage(), "User": pg.GetRunAs(), "Env": env, "Labels": map[string]string{labelInternal: "backup"},
 		"HostConfig": map[string]any{"Mounts": []map[string]any{
-			{"Type": "volume", "Source": target, "Target": pg.GetDataPath()},
+			// NoCopy: Docker gives a volume still empty the owner the folder has in the image, over the chown above.
+			{"Type": "volume", "Source": target, "Target": pg.GetDataPath(), "VolumeOptions": map[string]any{"NoCopy": pg.GetRunAs() != ""}},
 			{"Type": "volume", "Source": dumps, "Target": "/forgeyard-restore", "ReadOnly": true},
 		}},
 	}); err != nil {

@@ -104,7 +104,7 @@ func (s *Server) handleCreateBindChange(w http.ResponseWriter, r *http.Request, 
 		in.CPUReservation = float64(app.CpuMillis) / 1000
 		in.Volumes = nil
 		_ = json.Unmarshal([]byte(app.Volumes), &in.Volumes)
-		in.GPU = appGpu(app)
+		in.GPU, in.User = appGpu(app), app.RunUser
 		appEnv, err = s.openEnv(app.EnvSealed)
 		if err != nil {
 			s.internalError(w, r, err)

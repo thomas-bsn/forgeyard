@@ -36,6 +36,7 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 		restored = "fy-test-pgdata-restored"
 		filesOut = "fy-test-files-restored"
 		pg2      = "fy-test-pg-restored"
+		runAs    = "65534:65534" // an app may run as a user of its own (initdb wants one the image knows)
 	)
 	cleanup := func() {
 		c := context.Background()
@@ -72,10 +73,17 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 	must(dc.Start(ctx, minio))
 
 	// A database with a row.
-	pgSpec := &agentpb.Postgres{Container: pg, User: "shameless", Database: "shameless", Password: "pw", Image: pgImage, DataPath: "/var/lib/postgresql/data"}
-	must(dc.Create(ctx, pg, map[string]any{
-		"Image": pgImage, "Env": []string{"POSTGRES_USER=shameless", "POSTGRES_DB=shameless", "POSTGRES_PASSWORD=pw"},
+	pgSpec := &agentpb.Postgres{Container: pg, User: "shameless", Database: "shameless", Password: "pw", Image: pgImage, DataPath: "/var/lib/postgresql/data", RunAs: runAs}
+	if res, err := dc.Run(ctx, "fy-test-writer", map[string]any{
+		"Image": pgImage, "Entrypoint": []string{"chown"}, "Cmd": []string{runAs, "/var/lib/postgresql/data"},
 		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "volume", "Source": pgData, "Target": "/var/lib/postgresql/data"}}},
+	}, nil); err != nil || res.ExitCode != 0 {
+		t.Fatalf("preparing the data folder: %v %+v", err, res)
+	}
+	must(dc.Create(ctx, pg, map[string]any{
+		"Image": pgImage, "User": runAs, "Env": []string{"POSTGRES_USER=shameless", "POSTGRES_DB=shameless", "POSTGRES_PASSWORD=pw"},
+		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "volume", "Source": pgData, "Target": "/var/lib/postgresql/data",
+			"VolumeOptions": map[string]any{"NoCopy": true}}}},
 	}))
 	must(dc.Start(ctx, pg))
 	must(waitPostgres(ctx, dc, pg, pgSpec))
@@ -92,7 +100,7 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 	// A volume with a file.
 	must(dc.CreateVolume(ctx, files, nil))
 	res, err := dc.Run(ctx, "fy-test-writer", map[string]any{
-		"Image": pgImage, "Cmd": []string{"sh", "-c", "echo kept > /data/note.txt && chown 472:472 /data && chmod 750 /data"},
+		"Image": pgImage, "Cmd": []string{"sh", "-c", "echo kept > /data/note.txt && chown -R 472:472 /data && chmod 750 /data && chmod 600 /data/note.txt"},
 		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "volume", "Source": files, "Target": "/data"}}},
 	}, nil)
 	if err != nil || res.ExitCode != 0 {
@@ -148,7 +156,7 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 		t.Fatalf("database restore: %s\n%s", r.GetError(), r.GetLog())
 	}
 	must(dc.Create(ctx, pg2, map[string]any{
-		"Image": pgImage, "Env": []string{"POSTGRES_PASSWORD=pw"},
+		"Image": pgImage, "User": runAs, "Env": []string{"POSTGRES_PASSWORD=pw"},
 		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "volume", "Source": restored, "Target": "/var/lib/postgresql/data"}}},
 	}))
 	must(dc.Start(ctx, pg2))
@@ -176,11 +184,12 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 		t.Fatalf("files restore: %s\n%s", r.GetError(), r.GetLog())
 	}
 	res, err = dc.Run(ctx, "fy-test-reader", map[string]any{
-		"Image": pgImage, "Cmd": []string{"sh", "-c", "cat /data/note.txt && stat -c '%u:%g %a' /data"},
+		"Image": pgImage, "Entrypoint": []string{"sh", "-c"}, "User": "472:472",
+		"Cmd":        []string{"cat /data/note.txt && echo more >> /data/note.txt && touch /data/new && stat -c '%u:%g %a' /data /data/note.txt"},
 		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "volume", "Source": filesOut, "Target": "/data"}}},
 	}, nil)
-	// The folder itself too: an app that does not run as root must be able to write in it.
-	if err != nil || strings.TrimSpace(res.Stdout) != "kept\n472:472 750" {
+	// With their owners, the folder's too: an app that does not run as root must be able to write in it.
+	if err != nil || strings.TrimSpace(res.Stdout) != "kept\n472:472 750\n472:472 600" {
 		t.Fatalf("restored file: %v %+v", err, res)
 	}
 }

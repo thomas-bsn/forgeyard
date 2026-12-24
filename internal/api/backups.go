@@ -437,7 +437,7 @@ func holdsPostgres(a db.App, pgdata, volume string) bool {
 }
 
 // postgresJob tells the agent how to dump the database an app runs.
-func postgresJob(a db.App, env map[string]string, dataPath string) *agentpb.Postgres {
+func postgresJob(a db.App, env map[string]string, dataPath, runAs string) *agentpb.Postgres {
 	user := env["POSTGRES_USER"]
 	if user == "" {
 		user = "postgres"
@@ -447,7 +447,7 @@ func postgresJob(a db.App, env map[string]string, dataPath string) *agentpb.Post
 		database = user
 	}
 	return &agentpb.Postgres{Container: "forgeyard-app-" + strconv.FormatInt(a.ID, 10), User: user, Database: database,
-		Password: env["POSTGRES_PASSWORD"], Image: a.Image, DataPath: dataPath, Pgdata: env["PGDATA"]}
+		Password: env["POSTGRES_PASSWORD"], Image: a.Image, DataPath: dataPath, Pgdata: env["PGDATA"], RunAs: runAs}
 }
 
 // backupTarget is what a policy saves: a volume, and its postgres when it holds one's data.
@@ -473,7 +473,7 @@ func (s *Server) backupTarget(ctx context.Context, p db.BackupPolicy) (backupTar
 			return t, err
 		}
 		if holdsPostgres(a, env["PGDATA"], p.Volume) {
-			t.Postgres = postgresJob(a, env, p.Volume)
+			t.Postgres = postgresJob(a, env, p.Volume, a.RunUser)
 		}
 		return t, s.checkAppBackups(a.NodeID)
 	}
@@ -502,7 +502,7 @@ func (s *Server) backupTarget(ctx context.Context, p db.BackupPolicy) (backupTar
 			if err != nil {
 				return t, err
 			}
-			t.Postgres = postgresJob(a, env, m.Target)
+			t.Postgres = postgresJob(a, env, m.Target, svc.User)
 		}
 	}
 	if t.Service.ID == 0 {

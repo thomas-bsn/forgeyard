@@ -201,6 +201,7 @@ message Postgres {
   string image = 5;
   string data_path = 6; // where its data volume is mounted: the restore container mounts the new volume there
   string pgdata = 7;    // its PGDATA, when the service sets one
+  string run_as = 8;    // the user its container runs as, when set: the restored files must be that user's
 }
 
 message BackupResult {
@@ -332,6 +333,7 @@ message AppSpec {
   // volume_overrides: path → the Docker volume mounted there instead of the app's own, after a restored one
   // took its place.
   map<string, string> volume_overrides = 22;
+  string user = 20; // the container's user, uid or uid:gid; empty: the image's own
   // cpu_millis: the CPU it reserves, in thousandths of a core, its weight when the CPU is short; 0 for none.
   int64 cpu_millis = 21;
 }
@@ -420,6 +422,17 @@ message AppStatus {
   // them, and the container's own CPU limit in cores (0 without one).
   double cpu_cores = 13;
   double cpu_limit = 14;
+  // What the app's main process may do in its approved host folders, once checked, and as whom (uid:gid).
+  repeated BindAccess bind_access = 15;
+  string run_as = 16;
+}
+
+// BindAccess is what an app can do in one of its bind mounts: ok, denied, or unknown when it could not be
+// checked; write is empty for a read-only mount.
+message BindAccess {
+  string target = 1;
+  string read = 2;
+  string write = 3;
 }
 
 message StartLogs {

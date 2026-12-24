@@ -167,13 +167,14 @@ func TestAppBackupRestoreAndUse(t *testing.T) {
 
 func TestAppBackupsOfPostgresAndSandbox(t *testing.T) {
 	base, _, admin, fa := setupAppBackups(t, withAppBackups)
+	fa.reconnectWithUser(t, "nas", withAppBackups)
 	for _, c := range []struct {
 		in       appInput
 		postgres []bool // by volume, in order
 	}{
 		{appInput{Name: "pg", Image: "postgres:17", Port: 5432, Volumes: []string{"/var/lib/postgresql/data", "/backups"}}, []bool{true, false}},
 		{appInput{Name: "pg18", Image: "docker.io/library/postgres:18", Port: 5432, Volumes: []string{"/var/lib/postgresql"}}, []bool{true}},
-		{appInput{Name: "pgenv", Image: "postgres", Port: 5432, Env: map[string]string{"PGDATA": "/db/main"}, Volumes: []string{"/db", "/var/lib/postgresql/data"}}, []bool{true, false}},
+		{appInput{Name: "pgenv", Image: "postgres", Port: 5432, Env: map[string]string{"PGDATA": "/db/main"}, User: "1234:1234", Volumes: []string{"/db", "/var/lib/postgresql/data"}}, []bool{true, false}},
 		{appInput{Name: "other", Image: "bitnami/postgres", Port: 5432, Volumes: []string{"/var/lib/postgresql/data"}}, []bool{false}},
 		{appInput{Name: "mysql", Image: "mysql", Port: 3306, Volumes: []string{"/var/lib/mysql"}}, []bool{false}},
 		{appInput{Name: "box", Kind: "sandbox", Image: "postgres"}, []bool{false}},
@@ -205,7 +206,7 @@ func TestAppBackupsOfPostgresAndSandbox(t *testing.T) {
 		if code := postJSON(t, admin, volURL+"/run", struct{}{}, nil); code != http.StatusAccepted {
 			t.Fatalf("run: %d", code)
 		}
-		if pg := fa.backupJob(t).GetPostgres(); pg.GetContainer() != "forgeyard-app-"+itoa(app.ID) || pg.GetPgdata() != "/db/main" || pg.GetDataPath() != "/db" || pg.GetImage() != "postgres" || pg.GetUser() != "postgres" {
+		if pg := fa.backupJob(t).GetPostgres(); pg.GetContainer() != "forgeyard-app-"+itoa(app.ID) || pg.GetPgdata() != "/db/main" || pg.GetDataPath() != "/db" || pg.GetImage() != "postgres" || pg.GetUser() != "postgres" || pg.GetRunAs() != "1234:1234" {
 			t.Fatalf("postgres: %+v", pg)
 		}
 	}
