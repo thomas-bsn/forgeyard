@@ -1,6 +1,6 @@
 -- name: AddAppVersion :exec
-INSERT INTO app_versions (app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, deployed_by, online_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO app_versions (app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, run_user, deployed_by, online_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: PruneAppVersions :exec
 DELETE FROM app_versions

@@ -52,6 +52,7 @@ type App struct {
 	Gpu            string
 	BindMounts     string
 	BindAuthorized int64
+	RunUser        string
 	CpuMillis      int64
 	PinnedImage    string
 	DeployedBy     sql.NullInt64
@@ -86,6 +87,7 @@ type AppVersion struct {
 	CpuMillis   int64
 	Volumes     string
 	Gpu         string
+	RunUser     string
 	DeployedBy  sql.NullInt64
 	OnlineAt    int64
 }

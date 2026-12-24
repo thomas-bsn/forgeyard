@@ -183,6 +183,7 @@ func TestRestoreVersionAccess(t *testing.T) {
 	post(t, admin, ts.URL+"/api/setup", setupRequest{Token: testToken, InstanceName: "F", Username: "boss",
 		Password: "a-long-enough-password", PublicURL: "https://forgeyard.example.com"})
 	fa := connectFakeAgent(t, ts.URL, server, admin, "node-a")
+	fa.reconnectWithUser(t, "node-a")
 	lea, leaUser := loginAs(t, ts.URL, "lea", server)
 	bob, bobUser := loginAs(t, ts.URL, "bob", server)
 	eve, eveUser := loginAs(t, ts.URL, "eve", server)
@@ -245,8 +246,15 @@ func TestRestoreVersionAccess(t *testing.T) {
 		t.Errorf("GPUs the node has not: %d", code)
 	}
 	exec(`UPDATE app_versions SET gpu = '' WHERE id = ?`, v1.ID)
-	if code := postJSON(t, bob, base+restore, struct{}{}, nil); code != http.StatusOK {
-		t.Errorf("contributor: %d", code)
+	// Nor does another user of the container reach approved host folders through a contributor.
+	exec(`UPDATE app_versions SET run_user = '1000:1000' WHERE id = ?`, v1.ID)
+	exec(`UPDATE apps SET bind_mounts = '[{"source":"/srv","target":"/srv"}]', bind_authorized = 1 WHERE id = ?`, app.ID)
+	if code := postJSON(t, bob, base+restore, struct{}{}, nil); code != http.StatusForbidden {
+		t.Errorf("contributor changing the user of an app with host folders: %d", code)
+	}
+	exec(`UPDATE apps SET bind_mounts = '[]' WHERE id = ?`, app.ID)
+	if code := postJSON(t, bob, base+restore, struct{}{}, &app); code != http.StatusOK || app.User != "1000:1000" {
+		t.Errorf("contributor: %d %+v", code, app)
 	}
 }
 

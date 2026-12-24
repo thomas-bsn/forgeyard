@@ -59,6 +59,7 @@
 - [ ] Bases de données en un clic
 - [ ] Quotas utilisateurs
 - [ ] SMTP et emails
+- [x] Dossiers de l'hôte : accès refusés détectés et expliqués, utilisateur dédié par app ([droits](apps/host-permissions.md))
 
 ## v0.5 : projets docker-compose
 - [x] Projets docker-compose : un compose collé, un service = une app, réseau par projet, ordre des `depends_on`, jobs, redéploiement service par service ([projets](apps/projects.md))

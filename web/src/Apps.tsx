@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import HostAccessProblems, { RunUserField } from './HostAccess'
 import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
 import { AppLogo, AreaChart, CopyField, formatBytes, hasRoom, LOGO_COLORS, Modal, OwnerChip, roomLeft, since, Switch, upFor, useRedeploy } from './ui'
 import { ImageCropper } from './Cropper'
@@ -854,6 +855,7 @@ function AppFormModal({
   }
   const keptCount = volumes.filter((v) => v.trim()).length
   const [gpu, setGpu] = useState<GpuRequest | undefined>(initial?.gpu)
+  const [runUser, setRunUser] = useState(initial?.user ?? '')
   const [envOpen, setEnvOpen] = useState(env.length > 0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -884,6 +886,7 @@ function AppFormModal({
           volumes: volumes.map((v) => v.trim()).filter(Boolean),
           nodeId: nodeId || undefined,
           gpu,
+          user: runUser.trim() || undefined,
         },
         logo || undefined,
         useBinds ? bindMounts : undefined,
@@ -1226,6 +1229,7 @@ function AppFormModal({
           </small>
         </div>
       </details>
+      <RunUserField value={runUser} onChange={setRunUser} saved={initial} sandbox={sandbox} locked={!!initial?.bindMounts?.length && !canReveal} disabled={busy} />
       <GpuSection value={gpu} onChange={setGpu} nodeId={initial?.nodeId ?? (nodeId || undefined)} disabled={busy} />
       <input
         ref={logoFile}
@@ -1357,6 +1361,7 @@ function AppDetail({
           keepEnv: full.envKeys,
           volumes: full.volumes.filter((v) => !v.builtin).map((v) => v.path),
           gpu: full.gpu,
+          user: full.user,
         }),
       ),
     )
@@ -1502,6 +1507,8 @@ function AppDetail({
         {!!app.bindMounts?.length && <section className="field">
           <h3>{t('Accès aux fichiers hôtes')}</h3>
           <p>{app.bindAuthorized ? t('Autorisation approuvée') : t('Autorisation révoquée')}</p>
+          <HostAccessProblems app={app} />
+          {app.bindAccess?.some((a) => a.read === 'unknown' || a.write === 'unknown') && <p className="hint">{t('Les droits de l’app sur ces dossiers n’ont pas pu être vérifiés.')}</p>}
           {bindsRevoked && <p className="hint">{app.state === 'node-offline'
             ? t('Node hors ligne : l’arrêt sera appliqué à sa reconnexion et reste à confirmer.')
             : ['stopped', 'exited', 'finished', 'completed'].includes(app.state)
@@ -1601,6 +1608,12 @@ function AppDetail({
             <>
               <dt>GPU</dt>
               <dd>{app.gpuNames?.length ? app.gpuNames.join(', ') : app.gpu.all ? t('tous les GPU du node') : app.gpu.ids?.join(', ')}</dd>
+            </>
+          )}
+          {(app.runAs || app.user) && (
+            <>
+              <dt>{t('Utilisateur')}</dt>
+              <dd className="mono">{app.runAs || app.user}</dd>
             </>
           )}
           <dt>{t('Données')}</dt>

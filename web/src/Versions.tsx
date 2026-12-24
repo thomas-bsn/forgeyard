@@ -142,6 +142,12 @@ function RestoreModal({ app, version: v, onClose, onRestored }: { app: App; vers
             <dd>{`${formatNumber(app.cpuReservation ?? 0)} → ${t('{n} cœurs', { n: formatNumber(v.cpuReservation ?? 0) })}`}</dd>
           </>
         )}
+        {(v.user ?? '') !== (app.user ?? '') && (
+          <>
+            <dt>{t('Utilisateur du conteneur')}</dt>
+            <dd>{`${app.user || t('celui de l’image')} → ${v.user || t('celui de l’image')}`}</dd>
+          </>
+        )}
         {!sameVolumes && (
           <>
             <dt>{t('Volumes')}</dt>

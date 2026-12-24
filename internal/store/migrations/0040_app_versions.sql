@@ -15,6 +15,7 @@ CREATE TABLE app_versions (
     cpu_millis   INTEGER NOT NULL,
     volumes      TEXT NOT NULL,
     gpu          TEXT NOT NULL,
+    run_user     TEXT NOT NULL,
     deployed_by  INTEGER REFERENCES users (id) ON DELETE SET NULL,
     online_at    INTEGER NOT NULL
 );

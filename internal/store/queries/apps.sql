@@ -1,6 +1,6 @@
 -- name: CreateApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, deployed_by, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, run_user, deployed_by, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetApp :one
@@ -48,7 +48,7 @@ SELECT CAST(COALESCE(SUM(CASE memory_mb WHEN 0 THEN 512 ELSE memory_mb END), 0) 
 FROM apps WHERE node_id = ?1 OR moving_from = ?1;
 
 -- name: UpdateAppConfig :one
-UPDATE apps SET image = ?, dockerfile = ?, port = ?, env_sealed = ?, memory_mb = ?, cpu_millis = ?, volumes = ?, gpu = ?, pinned_image = ?, deployed_by = ?, generation = generation + 1, updated_at = ?
+UPDATE apps SET image = ?, dockerfile = ?, port = ?, env_sealed = ?, memory_mb = ?, cpu_millis = ?, volumes = ?, gpu = ?, run_user = ?, pinned_image = ?, deployed_by = ?, generation = generation + 1, updated_at = ?
 WHERE id = ?
 RETURNING *;
 

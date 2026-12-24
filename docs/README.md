@@ -61,4 +61,5 @@ Chaque page a sa propre adresse (`#/apps/3`, `#/settings/domain`…).
 ## Conceptions en préparation
 
 - [Demandes de création avec bind mounts](apps/bind-mount-requests.md) : conception validée ; fonctionnalité non implémentée.
+- [Droits sur les dossiers de l'hôte](apps/host-permissions.md) : dossier refusé à une app, utilisateur dédié, effets sur les volumes.
 - [Spécification des bind mounts](apps/bind-mount-spec.md) : critères fonctionnels et tests validés, publiés dans l'[issue #8](https://github.com/thomas-bsn/forgeyard/issues/8), prête pour implémentation.

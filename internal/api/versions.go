@@ -64,7 +64,7 @@ func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 		}
 		if err := q.AddAppVersion(ctx, db.AddAppVersionParams{
 			AppID: a.ID, Generation: a.Generation, NodeID: nodeID, Image: a.Image, Dockerfile: a.Dockerfile, ImageDigest: v.GetImage(),
-			Port: a.Port, EnvSealed: a.EnvSealed, MemoryMb: a.MemoryMb, CpuMillis: a.CpuMillis, Volumes: a.Volumes, Gpu: a.Gpu, DeployedBy: a.DeployedBy, OnlineAt: time.Now().Unix(),
+			Port: a.Port, EnvSealed: a.EnvSealed, MemoryMb: a.MemoryMb, CpuMillis: a.CpuMillis, Volumes: a.Volumes, Gpu: a.Gpu, RunUser: a.RunUser, DeployedBy: a.DeployedBy, OnlineAt: time.Now().Unix(),
 		}); err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 }
 
 func (s *Server) sameVersion(v db.AppVersion, a db.App, digest string) (bool, error) {
-	if v.ImageDigest != digest || v.Image != a.Image || v.Dockerfile != a.Dockerfile || v.Port != a.Port || v.MemoryMb != a.MemoryMb || v.CpuMillis != a.CpuMillis || v.Volumes != a.Volumes || v.Gpu != a.Gpu {
+	if v.ImageDigest != digest || v.Image != a.Image || v.Dockerfile != a.Dockerfile || v.Port != a.Port || v.MemoryMb != a.MemoryMb || v.CpuMillis != a.CpuMillis || v.Volumes != a.Volumes || v.Gpu != a.Gpu || v.RunUser != a.RunUser {
 		return false, nil
 	}
 	was, err := s.openEnv(v.EnvSealed)
@@ -123,9 +123,10 @@ type appVersionResponse struct {
 	CPU         float64     `json:"cpuReservation,omitempty"` // in cores
 	Volumes     []string    `json:"volumes"`
 	GPU         *gpuRequest `json:"gpu,omitempty"`
-	Current     bool        `json:"current"`       // the last one that went online
-	Restorable  bool        `json:"restorable"`    // not what the app is already set to run
-	Env         *envChange  `json:"env,omitempty"` // for who may change the variables
+	User        string      `json:"user,omitempty"` // the container's, '' for the image's own
+	Current     bool        `json:"current"`        // the last one that went online
+	Restorable  bool        `json:"restorable"`     // not what the app is already set to run
+	Env         *envChange  `json:"env,omitempty"`  // for who may change the variables
 }
 
 func (s *Server) handleListAppVersions(w http.ResponseWriter, r *http.Request) {
@@ -154,7 +155,7 @@ func (s *Server) handleListAppVersions(w http.ResponseWriter, r *http.Request) {
 		as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
 		resp := appVersionResponse{
 			ID: v.ID, OnlineAt: v.OnlineAt, By: row.DeployedByName, Image: v.Image, Built: v.Dockerfile != "", ImageDigest: v.ImageDigest,
-			Port: v.Port, MemoryMB: v.MemoryMb, CPU: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as),
+			Port: v.Port, MemoryMB: v.MemoryMb, CPU: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as), User: v.RunUser,
 			Current: i == 0, Restorable: i != 0 || v.Generation != a.Generation,
 		}
 		if canUpdate {
@@ -224,7 +225,7 @@ func (s *Server) handleRestoreAppVersion(w http.ResponseWriter, r *http.Request)
 	as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
 	s.deployConfig(w, r, a, appInput{
 		Kind: a.Kind, Image: v.Image, Dockerfile: v.Dockerfile, Port: int(v.Port), Env: env,
-		MemoryMB: int(v.MemoryMb), CPUReservation: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as),
+		MemoryMB: int(v.MemoryMb), CPUReservation: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as), User: v.RunUser,
 	}, &v)
 }
 

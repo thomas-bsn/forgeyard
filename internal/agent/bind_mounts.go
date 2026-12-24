@@ -63,6 +63,13 @@ func pathContains(parent, child string) bool {
 	return parent == child || strings.HasPrefix(child, strings.TrimRight(parent, "/")+"/")
 }
 
+// holdsInternalData tells whether a container's mounts are Forgeyard's own data. The access probe mounts the
+// folders of an app: protecting them would stop the app.
+func holdsInternalData(labels map[string]string) bool {
+	internal := labels[labelInternal]
+	return labels[labelIngress] != "" || (internal != "" && internal != accessProbeLabel)
+}
+
 func protectedHostPaths(ctx context.Context, dc *docker.Client) ([]string, error) {
 	if dc == nil {
 		return nil, errors.New("Docker n'est pas joignable sur ce node")
@@ -84,7 +91,7 @@ func protectedHostPaths(ctx context.Context, dc *docker.Client) ([]string, error
 		return nil, fmt.Errorf("vérification des données internes : %w", err)
 	}
 	for _, container := range all {
-		if container.Labels[labelInternal] == "" && container.Labels[labelIngress] == "" {
+		if !holdsInternalData(container.Labels) {
 			continue
 		}
 		raw, err := dc.InspectRaw(ctx, container.ID)
