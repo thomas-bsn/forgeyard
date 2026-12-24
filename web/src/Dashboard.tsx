@@ -111,8 +111,8 @@ export default function Dashboard({
 
       <div className="dashboard-content">
         <div className="workspace-breadcrumb"><a href="#/apps">Forgeyard</a><span aria-hidden="true">›</span><a href={`#/${page}`}>{pageLabels[page] ?? t('Apps')}</a>{crumbName && <><span aria-hidden="true">›</span><span>{crumbName}</span></>}</div>
-        {githubStatus && (
-          <p className={`banner ${githubStatus === 'connected' ? 'banner-up' : 'banner-down'}`} role="status">
+        {githubStatus && route.length < 2 && (
+          <p className={`banner ${githubStatus === 'connected' ? 'banner-up' : 'banner-down'}`} role="status" style={{ marginBottom: 16 }}>
             {githubStatus === 'connected'
               ? t('Compte GitHub connecté : vous pouvez fermer cet onglet et revenir à votre app.')
               : githubStatus === 'expired'
