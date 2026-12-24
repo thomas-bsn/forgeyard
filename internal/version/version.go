@@ -19,3 +19,7 @@ func Short() string {
 	}
 	return Commit[:12]
 }
+
+// AppUserFeature is the gRPC metadata key an agent opens its stream with when it applies the user set on an
+// app (AppSpec.user): the server gives no such app to an older agent, which would ignore the user.
+const AppUserFeature = "forgeyard-app-user"

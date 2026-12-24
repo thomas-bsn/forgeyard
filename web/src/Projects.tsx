@@ -17,6 +17,7 @@ import {
 } from './api'
 import { appTone, Dot, LogoChooser, Logs, SourcePick, stateText, type Source } from './Apps'
 import { AppLogo, formatBytes, Modal, OwnerChip, since, Switch, useRedeploy } from './ui'
+import HostAccessProblems from './HostAccess'
 import Access, { RoleBadge } from './Access'
 import { addBindToCompose, changeComposeBind, composeBinds, composeServices } from './composeBind'
 import { formatDateTime, t } from './i18n'
@@ -1067,6 +1068,7 @@ function ServiceList({ services, readOnly }: { services: App[]; readOnly?: boole
             <span className="mono muted">{s.image}</span>
             {s.waitingFor && <span className="state-warn">{s.state === 'waiting' ? t('Attend : {what}', { what: s.waitingFor }) : t('Nouvelle version en attente : {what}', { what: s.waitingFor })}</span>}
             {s.error && <span className="state-down">{s.error}</span>}
+            <HostAccessProblems app={s} />
           </span>
           <span className={`stack-service-state state-${appTone(s)}`}>{stateText(s)}</span>
         </li>

@@ -59,6 +59,7 @@ export function BindRequestDetail({ id, superadmin, onChange }: { id: number; su
       <div className="table-scroll"><table><thead><tr>{request.config.stack && <th>{t('Service')}</th>}<th>{t('Source sur l’hôte')}</th><th>{t('Destination')}</th><th>{t('Accès')}</th></tr></thead><tbody>{request.config.bindMounts.map((m,i) => <tr key={i}>{request.config.stack && <td>{m.service}</td>}<td><code>{m.source}</code></td><td><code>{m.target}</code></td><td>{m.readOnly ? t('Lecture seule') : t('Lecture / écriture')}</td></tr>)}</tbody></table></div>
       {!!request.config.volumes?.length && <p>{t('Volumes Docker :')} {request.config.volumes.map((v) => <code key={v}>{v} </code>)}</p>}
       {request.config.gpu && <p>{t('GPU :')} {request.config.gpu.all ? t('tous les GPU NVIDIA du node') : request.config.gpu.ids?.join(', ')}</p>}
+      {request.config.user && <p>{t('Utilisateur du conteneur')} : <code>{request.config.user}</code></p>}
       {request.config.logoImage && <img className="app-logo" width={64} height={64} src={request.config.logoImage} alt={t('Logo soumis')} />}
       <p>{t('Variables conservées : {names}. Leurs valeurs ne sont pas affichées.', { names: request.envKeys.join(', ') || t('aucune') })}</p>
       {superadmin && request.envKeys.length > 0 && <>

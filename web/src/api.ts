@@ -300,6 +300,9 @@ export type App = {
   stackId?: number
   gpu?: GpuRequest
   gpuNames?: string[] // the GPUs it may use, as its node names them
+  user?: string // who it was set to run as, uid or uid:gid
+  runAs?: string // who its main process runs as, uid:gid, when it has host folders
+  bindAccess?: BindAccess[] // what it can do in them, once checked
   service?: string // its name in its stack's compose file
   waitingFor?: string // what a service of a stack waits for to start
   ssh?: string // the command reaching it through the SSH gateway
@@ -454,9 +457,12 @@ export type AppInput = {
   keepEnv?: string[] // variables of the saved app left as they are: their values never reach the form
   nodeId?: number
   gpu?: GpuRequest
+  user?: string // uid or uid:gid, empty for the image's own
 }
 
 export type BindMount = { source: string; target: string; readOnly: boolean; service?: string }
+/** What an app's main process can do in a bind mount; no write for a read-only one. */
+export type BindAccess = { target: string; read: 'ok' | 'denied' | 'unknown'; write?: 'ok' | 'denied' | 'unknown' }
 export type BindNode = { id: number; name: string; online: boolean; cpus: number; apps: number }
 export type StackBindRequestInput = { name: string; compose: string; env?: Record<string, string>; registry?: { server: string; username: string; password: string } }
 export type StackBindRequestConfig = Omit<StackBindRequestInput, 'env'> & { env?: null }

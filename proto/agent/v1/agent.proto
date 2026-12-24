@@ -328,6 +328,7 @@ message AppSpec {
   repeated BindMount bind_mounts = 17;
   bool bind_authorized = 18;
   repeated string protected_host_paths = 19;
+  string user = 20; // the container's user, uid or uid:gid; empty: the image's own
 }
 
 message GpuRequest {
@@ -414,6 +415,17 @@ message AppStatus {
   // them, and the container's own CPU limit in cores (0 without one).
   double cpu_cores = 13;
   double cpu_limit = 14;
+  // What the app's main process may do in its approved host folders, once checked, and as whom (uid:gid).
+  repeated BindAccess bind_access = 15;
+  string run_as = 16;
+}
+
+// BindAccess is what an app can do in one of its bind mounts: ok, denied, or unknown when it could not be
+// checked; write is empty for a read-only mount.
+message BindAccess {
+  string target = 1;
+  string read = 2;
+  string write = 3;
 }
 
 message StartLogs {

@@ -60,6 +60,7 @@ type Reconciler struct {
 	cpuSeen    map[int64]cpuSample   // app → previous CPU counters, to compute use between two reports
 	failedOut  map[int64]string      // app → spec hash of a new version that did not start, not retried
 	waiting    map[int64]waitState   // service of a stack → why it has not started yet
+	bindAccess map[int64]bindAccess  // app → what it can do in its host folders
 	relaysHash string                // the relays last written into Traefik's container
 	trigger    chan struct{}
 }
@@ -69,7 +70,7 @@ func NewReconciler(dc *docker.Client, logger *slog.Logger) *Reconciler {
 	return &Reconciler{
 		dc: dc, logger: logger, trigger: make(chan struct{}, 1),
 		progress: map[int64]string{}, lastError: map[int64]string{}, cpuSeen: map[int64]cpuSample{},
-		failedOut: map[int64]string{}, waiting: map[int64]waitState{},
+		failedOut: map[int64]string{}, waiting: map[int64]waitState{}, bindAccess: map[int64]bindAccess{},
 	}
 }
 
@@ -226,6 +227,9 @@ func appHash(app *agentpb.AppSpec, ingressMode string) string {
 		raw, _ := proto.MarshalOptions{Deterministic: true}.Marshal(&agentpb.ValidateBindMounts{Mounts: app.GetBindMounts()})
 		parts = append(parts, string(raw), strconv.FormatBool(app.GetBindAuthorized()))
 	}
+	if app.GetUser() != "" {
+		parts = append(parts, "user:"+app.GetUser())
+	}
 	return specHash(parts...)
 }
 
@@ -367,6 +371,9 @@ func appContainerConfig(app *agentpb.AppSpec, hash, ingressMode string) map[stri
 	config := appContainer(app, hash, ingressMode)
 	if app.GetStack() != nil {
 		stackConfig(app, config, config["HostConfig"].(map[string]any), config["Labels"].(map[string]string))
+	}
+	if app.GetUser() != "" {
+		config["User"] = app.GetUser()
 	}
 	if binds := bindDockerMounts(app); len(binds) > 0 {
 		host := config["HostConfig"].(map[string]any)
@@ -680,6 +687,7 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 			st.State, st.Error = "error", err.Error()
 		default:
 			st.Error = lastErr
+			r.reportBindAccess(st, ct.ID)
 			if waiting {
 				// The running version stays until the next one can start.
 				st.WaitingFor = wait.reason

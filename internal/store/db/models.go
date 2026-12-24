@@ -52,6 +52,7 @@ type App struct {
 	Gpu            string
 	BindMounts     string
 	BindAuthorized int64
+	RunUser        string
 }
 
 type AppEvent struct {

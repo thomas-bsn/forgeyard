@@ -103,7 +103,7 @@ func (s *Server) handleCreateBindChange(w http.ResponseWriter, r *http.Request, 
 		in.Name, in.Kind, in.Image, in.Dockerfile, in.Port, in.MemoryMB = app.Name, app.Kind, app.Image, app.Dockerfile, int(app.Port), int(app.MemoryMb)
 		in.Volumes = nil
 		_ = json.Unmarshal([]byte(app.Volumes), &in.Volumes)
-		in.GPU = appGpu(app)
+		in.GPU, in.User = appGpu(app), app.RunUser
 		appEnv, err = s.openEnv(app.EnvSealed)
 		if err != nil {
 			s.internalError(w, r, err)

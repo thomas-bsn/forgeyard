@@ -66,6 +66,10 @@ func (s *Server) handleMoveApp(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	if s.agentIgnoresUser(target.ID, a.RunUser) {
+		writeError(w, http.StatusConflict, errAgentUser)
+		return
+	}
 	from, err := s.store.GetNode(ctx, a.NodeID)
 	if err != nil {
 		s.internalError(w, r, err)

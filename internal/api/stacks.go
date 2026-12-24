@@ -707,6 +707,7 @@ func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
 			if !svc.Public {
 				continue
 			}
+			svc.RunAs, svc.BindAccess = "", nil
 			services = append(services, svc)
 			if svc.Kind == kindWeb && svc.URL != "" {
 				url = svc.URL

@@ -57,7 +57,7 @@ Tout le reste est refusé, avec la ligne et la raison (tous les problèmes d'un 
 | `services.<nom>` | `a-z`, `0-9`, `-`, 32 caractères max. ; 20 services max. |
 | `image` | Obligatoire : une image publiée. `build` est refusé. |
 | `command`, `entrypoint` | Liste, ou chaîne découpée comme le ferait un shell (sans en lancer un). |
-| `user` | Le compte du conteneur : un nom (`www-data`), un uid (`1000`), avec un groupe ou un gid si besoin (`1000:1000`, `app:app`). Les noms sont cherchés dans l'image. Sans, celui de l'image. Une autre forme est refusée. |
+| `user` | Le compte du conteneur : un nom (`www-data`), un uid (`1000`), avec un groupe ou un gid si besoin (`1000:1000`, `app:app`). Les noms sont cherchés dans l'image. Sans, celui de l'image. Une autre forme est refusée. Avec un dossier de l'hôte, voir [ses droits](host-permissions.md). |
 | `environment` | Objet ou liste `CLE=valeur` ; `CLE` seule prend la variable du projet du même nom. |
 | `volumes` | Volumes **nommés** seulement (`nom:/chemin`, `nom:/chemin:ro`, ou la forme longue `type: volume`), déclarés sous `volumes:` à la racine. Dossiers de la machine (bind mounts), volumes anonymes et `tmpfs` refusés. |
 | `depends_on` | Liste, ou objet avec `condition` : `service_started`, `service_healthy`, `service_completed_successfully`. |
