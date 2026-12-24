@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import HostAccessProblems, { RunUserField } from './HostAccess'
 import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GithubSource, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
+import { toInput } from './appInput'
 import { AppLogo, AreaChart, CopyField, formatBytes, hasRoom, LOGO_COLORS, Modal, OwnerChip, roomLeft, since, Switch, upFor, useRedeploy } from './ui'
 import { ImageCropper } from './Cropper'
 import { AppVolumes, ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
@@ -1353,23 +1354,7 @@ function AppDetail({
 
   // Changes one setting of the app, keeping the rest of its configuration as it is (variables by name).
   function saveConfig(full: App, change: { port?: number; memoryMb?: number }) {
-    return run(async () =>
-      setFull(
-        await api.updateApp(app.id, {
-          image: full.dockerfile ? '' : full.image,
-          dockerfile: full.dockerfile ?? '',
-          github: full.github,
-          port: change.port ?? full.port,
-          memoryMb: change.memoryMb ?? full.memoryMb,
-          cpuReservation: full.cpuReservation,
-          env: {},
-          keepEnv: full.envKeys,
-          volumes: full.volumes.filter((v) => !v.builtin).map((v) => v.path),
-          gpu: full.gpu,
-          user: full.user,
-        }),
-      ),
-    )
+    return run(async () => setFull(await api.updateApp(app.id, { ...toInput(full), ...change })))
   }
 
   const [memoryDraft, setMemoryDraft] = useState<string | null>(null)

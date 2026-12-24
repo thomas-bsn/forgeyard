@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errorMessage, type App, type AppNetwork, type Diagnosis, type PathStep, type ProbeResult, type Topology, type TopoContainer, type TopoNode } from './api'
+import { toInput } from './appInput'
 import { AppLogo, since } from './ui'
 import { t } from './i18n'
 
@@ -81,20 +82,7 @@ function Issue({ d, onFix, busy }: { d: Diagnosis; onFix?: (port: number) => voi
 
 /** Sets an app's port, keeping the rest of its configuration. */
 async function setAppPort(appId: number, port: number) {
-  const a = await api.app(appId)
-  await api.updateApp(appId, {
-    image: a.dockerfile ? '' : a.image,
-    dockerfile: a.dockerfile ?? '',
-    github: a.github,
-    port,
-    memoryMb: a.memoryMb,
-    cpuReservation: a.cpuReservation,
-    env: {},
-    keepEnv: a.envKeys,
-    volumes: a.volumes.filter((v) => !v.builtin).map((v) => v.path),
-    gpu: a.gpu,
-    user: a.user,
-  })
+  await api.updateApp(appId, { ...toInput(await api.app(appId)), port })
 }
 
 /** The app page's Réseau tab: the request path, its problems, and the app's place on its node's networks. */
