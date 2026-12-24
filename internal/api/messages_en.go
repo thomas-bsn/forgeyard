@@ -2,6 +2,9 @@ package api
 
 // messagesEN is the English of the server's French messages (see i18n.go), keyed by the French text or format.
 var messagesEN = map[string]string{
+	"utilisateur invalide : un uid ou uid:gid numérique, par exemple 1000 ou 1000:1000":      "invalid user: a numeric uid or uid:gid, for example 1000 or 1000:1000",
+	"l'agent de ce node doit être mis à jour pour lancer une app avec un utilisateur choisi": "this node's agent must be updated to run an app with a chosen user",
+
 	"${ non fermé dans %q":                         "unclosed ${ in %q",
 	"${%s} : nom de variable invalide":             "${%s}: invalid variable name",
 	"${%s} : opérateur %q non pris en charge":      "${%s}: operator %q is not supported",

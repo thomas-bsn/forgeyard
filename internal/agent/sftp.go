@@ -92,43 +92,60 @@ func helperBinary() (path, hash string, err error) {
 	return sftpHelper.path, sftpHelper.hash, sftpHelper.err
 }
 
+// helperPath is where the helper goes in a container.
+func helperPath() (string, error) {
+	_, hash, err := helperBinary()
+	return sftpHelperDir + "/sftp-server-" + hash, err
+}
+
 // installHelper copies the helper into a container, unless it is there already, and returns its path.
 func installHelper(ctx context.Context, dc *docker.Client, container string) (string, error) {
-	src, hash, err := helperBinary()
+	target, err := helperPath()
 	if err != nil {
 		return "", err
 	}
-	name := "sftp-server-" + hash
-	target := sftpHelperDir + "/" + name
 	if ok, err := dc.PathExists(ctx, container, target); err != nil {
 		return "", err
 	} else if ok {
 		return target, nil
 	}
+	return target, copyHelper(ctx, dc, container)
+}
+
+// copyHelper copies the helper into a container, over what may be there.
+func copyHelper(ctx context.Context, dc *docker.Client, container string) error {
+	src, _, err := helperBinary()
+	if err != nil {
+		return err
+	}
+	target, err := helperPath()
+	if err != nil {
+		return err
+	}
 	bin, err := os.ReadFile(src)
 	if err != nil {
-		return "", err
+		return err
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	now := time.Now()
 	dir := sftpHelperDir[1:]
 	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: dir + "/", Mode: 0o755, ModTime: now}); err != nil {
-		return "", err
+		return err
 	}
-	if err := tw.WriteHeader(&tar.Header{Name: dir + "/" + name, Mode: 0o755, Size: int64(len(bin)), ModTime: now}); err != nil {
-		return "", err
+	if err := tw.WriteHeader(&tar.Header{Name: target[1:], Mode: 0o755, Size: int64(len(bin)), ModTime: now}); err != nil {
+		return err
 	}
 	if _, err := tw.Write(bin); err != nil {
-		return "", err
+		return err
 	}
 	if err := tw.Close(); err != nil {
-		return "", err
+		return err
 	}
 	if err := dc.PutArchive(ctx, container, "/", buf.Bytes()); err != nil {
-		return "", fmt.Errorf("copie du serveur SFTP dans le conteneur (système de fichiers en lecture seule ?) : %w", err)
+		return fmt.Errorf("copie du serveur SFTP dans le conteneur (système de fichiers en lecture seule ?) : %w", err)
 	}
-	return target, nil
+	return nil
 }
 
 // openSFTP answers a TunnelOpen for SFTP: it starts the helper in the app's container, then opens the

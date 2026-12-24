@@ -33,6 +33,14 @@ func main() {
 		}
 		return
 	}
+	// The check of an app's host folders, run with the app's identity: its output is the result.
+	if len(os.Args) == 3 && os.Args[1] == "access-probe" {
+		if err := agent.AccessProbe(os.Args[2], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "access:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	// The agent's log goes to its output and to agent.Logs, which the Nodes page shows.
 	logger := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stdout, agent.Logs), nil))
 	if len(os.Args) < 2 {

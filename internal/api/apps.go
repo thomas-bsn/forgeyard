@@ -59,6 +59,8 @@ type appInput struct {
 	Volumes []string `json:"volumes"`
 	// GPU: the GPUs of its node the app may use; none without it.
 	GPU *gpuRequest `json:"gpu,omitempty"`
+	// User is who the container runs as, uid or uid:gid; empty for the image's own.
+	User string `json:"user,omitempty"`
 }
 
 func (in *appInput) validate(creating bool) string {
@@ -130,6 +132,9 @@ func (in *appInput) validate(creating bool) string {
 		if msg := in.GPU.validate(); msg != "" {
 			return msg
 		}
+	}
+	if in.User = strings.TrimSpace(in.User); !validAppUser(in.User) {
+		return "utilisateur invalide : un uid ou uid:gid numérique, par exemple 1000 ou 1000:1000"
 	}
 	if len(in.Env) > 100 {
 		return "100 variables d'environnement au maximum"
@@ -264,12 +269,15 @@ func (s *Server) desiredState(ctx context.Context, nodeID int64) (*agentpb.Desir
 				running = false
 			}
 		}
+		if s.agentIgnoresUser(nodeID, a.RunUser) {
+			running = false
+		}
 		d.Apps = append(d.Apps, &agentpb.AppSpec{
 			Id: a.ID, Name: a.Name, Image: a.Image, Port: int32(a.Port), Env: env,
 			Hostname: webHost(c, a), Running: running, BindMounts: binds, BindAuthorized: a.BindAuthorized != 0, ProtectedHostPaths: s.protectedBindPaths(node),
 			MemoryBytes: a.MemoryMb << 20, Generation: a.Generation, Leaving: a.MovingFrom == nodeID,
 			Dockerfile: a.Dockerfile, Sandbox: a.Kind == kindSandbox, Volumes: appVolumes(a), Stack: stacks[a.ID], Gpu: appGpu(a).spec(),
-			CpuMillis: a.CpuMillis,
+			CpuMillis: a.CpuMillis, User: a.RunUser,
 		})
 	}
 	if node.IsLocal != 0 {
@@ -503,7 +511,10 @@ type appResponse struct {
 	SSH            string      `json:"ssh,omitempty"`  // the command reaching it through the SSH gateway
 	SFTP           string      `json:"sftp,omitempty"` // the same for SFTP
 	GPU            *gpuRequest `json:"gpu,omitempty"`
-	GPUNames       []string    `json:"gpuNames,omitempty"` // the GPUs it may use, as its node names them
+	GPUNames       []string    `json:"gpuNames,omitempty"`   // the GPUs it may use, as its node names them
+	User           string      `json:"user,omitempty"`       // who it was set to run as, uid or uid:gid
+	RunAs          string      `json:"runAs,omitempty"`      // who its main process runs as, uid:gid, when it has host folders
+	BindAccess     []bindRight `json:"bindAccess,omitempty"` // what it can do in them, once checked
 	StackID        int64       `json:"stackId,omitempty"`
 	Service        string      `json:"service,omitempty"`    // its name in its stack's compose file
 	WaitingFor     string      `json:"waitingFor,omitempty"` // what a service of a stack waits for to start
@@ -516,7 +527,7 @@ type appResponse struct {
 func (s *Server) toAppResponse(a db.App, ownerName string, ownerSuspended bool, nodeName string, c dnsConfig, node *db.Node, localHost string) appResponse {
 	resp := appResponse{
 		BindMounts: bindAPI(appBinds(a)), BindAuthorized: a.BindAuthorized != 0, ID: a.ID, Name: a.Name, OwnerID: a.OwnerID, OwnerName: ownerName, NodeID: a.NodeID, NodeName: nodeName,
-		Image: a.Image, Port: a.Port, MemoryMB: a.MemoryMb, CPUReservation: float64(a.CpuMillis) / 1000, Running: a.Running != 0, UpdatedAt: a.UpdatedAt, StackID: a.StackID, Service: a.Service,
+		Image: a.Image, Port: a.Port, MemoryMB: a.MemoryMb, CPUReservation: float64(a.CpuMillis) / 1000, Running: a.Running != 0, UpdatedAt: a.UpdatedAt, StackID: a.StackID, Service: a.Service, User: a.RunUser,
 		State: "pending", Suspended: ownerSuspended, Public: a.Public != 0, Logo: toAppLogo(a), CrashSuspended: a.CrashSuspended != 0, MovingFrom: a.MovingFrom,
 	}
 	if host := webHost(c, a); host != "" {
@@ -547,6 +558,7 @@ func (s *Server) toAppResponse(a db.App, ownerName string, ownerSuspended bool, 
 		}
 		resp.Error, resp.ExitCode, resp.OOMKilled = st.Status.GetError(), st.Status.GetExitCode(), st.Status.GetOomKilled()
 		resp.RestartCount, resp.StartedAt = st.Status.GetRestartCount(), st.Status.GetStartedAt()
+		resp.RunAs, resp.BindAccess = st.Status.GetRunAs(), bindAccessAPI(st.Status.GetBindAccess())
 		resp.HostPort, resp.WaitingFor = st.Status.GetHostPort(), st.Status.GetWaitingFor()
 		if resp.State == "running" {
 			resp.CPUPercent, resp.MemoryUsed = st.Status.GetCpuPercent(), st.Status.GetMemoryUsedBytes()
@@ -568,6 +580,9 @@ func (s *Server) toAppResponse(a db.App, ownerName string, ownerSuspended bool, 
 			resp.State = "error"
 			resp.Error = "l'agent doit être mis à jour pour appliquer les bind mounts approuvés"
 		}
+	}
+	if s.agentIgnoresUser(a.NodeID, a.RunUser) {
+		resp.State, resp.Error = "error", errAgentUser
 	}
 	return resp
 }
@@ -834,6 +849,11 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	candidates = slices.DeleteFunc(candidates, func(n db.Node) bool { return s.agentIgnoresUser(n.ID, in.User) })
+	if len(candidates) == 0 {
+		writeError(w, http.StatusConflict, errAgentUser)
+		return
+	}
 	sealed, err := s.sealEnv(in.Env)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -853,7 +873,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		}
 		app, err = q.CreateApp(ctx, db.CreateAppParams{
 			Name: in.Name, OwnerID: currentUser(r).ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port),
-			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU),
+			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User,
 			EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), CpuMillis: cpu, CreatedAt: now, UpdatedAt: now,
 		})
 		return err
@@ -925,8 +945,9 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
-	// GPUs, like host folders and nodes, are not for a contributor to hand themselves.
-	if sealGpu(in.GPU) != sealGpu(appGpu(a)) {
+	// GPUs, like host folders and nodes, are not for a contributor to hand themselves; nor is the user of an
+	// app with host folders, which decides what it can do there.
+	if sealGpu(in.GPU) != sealGpu(appGpu(a)) || (in.User != a.RunUser && len(appBinds(a)) > 0) {
 		isOwner, err := s.can(r.Context(), currentUser(r), appResource(a), actGrantHost)
 		if err != nil {
 			s.internalError(w, r, err)
@@ -939,6 +960,10 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := in.validate(false); msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if in.User != a.RunUser && s.agentIgnoresUser(a.NodeID, in.User) {
+		writeError(w, http.StatusConflict, errAgentUser)
 		return
 	}
 	for _, target := range in.Volumes {
@@ -981,7 +1006,7 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		a, err = q.UpdateAppConfig(r.Context(), db.UpdateAppConfigParams{
-			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
+			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
 			CpuMillis: cpu, UpdatedAt: time.Now().Unix(), ID: a.ID,
 		})
 		return err

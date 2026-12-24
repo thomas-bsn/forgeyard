@@ -92,6 +92,7 @@ async function setAppPort(appId: number, port: number) {
     keepEnv: a.envKeys,
     volumes: a.volumes.filter((v) => !v.builtin).map((v) => v.path),
     gpu: a.gpu,
+    user: a.user,
   })
 }
 
