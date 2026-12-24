@@ -52,6 +52,7 @@ type App struct {
 	Gpu            string
 	BindMounts     string
 	BindAuthorized int64
+	CpuMillis      int64
 }
 
 type AppEvent struct {

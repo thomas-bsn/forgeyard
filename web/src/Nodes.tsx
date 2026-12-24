@@ -3,7 +3,7 @@ import { api, errorMessage, type App, type Container, type JoinCommand, type Nod
 import { CopyField, formatBytes, Modal, ProxySnippet, since, Switch } from './ui'
 import { TopologyMap, TopologyTable } from './Network'
 import { Logs } from './Apps'
-import { formatTime, t } from './i18n'
+import { formatNumber, formatTime, t } from './i18n'
 
 const POLL_MS = 5000
 // How long a removed node's card takes to fade out (the .node-gone animation).
@@ -625,6 +625,12 @@ function NodeCard({
             <Meter label="RAM" used={m?.memoryUsedBytes ?? 0} total={node.memoryBytes} text={m ? undefined : '–'} />
             <Meter label={t('Disque')} used={m?.diskUsedBytes ?? 0} total={node.diskBytes} text={m ? undefined : '–'} />
           </div>
+          {!!node.capacity?.memoryAllocatableBytes && (
+            <div className="meters-row" title={t('Ce que les apps du node réservent, arrêtées comprises, et la mémoire utilisée par les conteneurs externes, sur ce qui peut l’être (Réglages › Capacité).')}>
+              <Meter label={t('RAM réservée')} used={node.capacity.memoryReservedBytes} total={node.capacity.memoryAllocatableBytes} />
+              <Meter label={t('CPU réservé')} used={node.capacity.cpuReserved} total={node.capacity.cpuAllocatable} text={`${formatNumber(node.capacity.cpuReserved)} / ${formatNumber(node.capacity.cpuAllocatable)}`} />
+            </div>
+          )}
           <GpuLine gpus={node.gpus} />
           <div className="tiles tiles-2">
             <div className="tile">

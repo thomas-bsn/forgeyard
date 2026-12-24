@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, errorMessage, type BackupSettings, type DiscordSettings, type NotifySettings } from './api'
+import { api, errorMessage, type BackupSettings, type DiscordSettings, type NotifySettings, type Overcommit } from './api'
 import { CopyField, DiscordAppSteps, Switch, WebhookForm, WebhookSteps } from './ui'
 import DomainPanel from './Domain'
 import { IconPicker } from './Cropper'
@@ -163,7 +163,7 @@ function DiscordBotPanel() {
   )
 }
 
-type Section = 'general' | 'domain' | 'login' | 'discord' | 'notifications' | 'backups'
+type Section = 'general' | 'domain' | 'login' | 'discord' | 'notifications' | 'backups' | 'capacity'
 
 const sections = (): { id: Section; label: string; superadmin: boolean }[] => [
   { id: 'general', label: t('Général'), superadmin: true },
@@ -172,6 +172,7 @@ const sections = (): { id: Section; label: string; superadmin: boolean }[] => [
   { id: 'discord', label: 'Discord', superadmin: false },
   { id: 'notifications', label: t('Notifications'), superadmin: false },
   { id: 'backups', label: t('Sauvegardes'), superadmin: false },
+  { id: 'capacity', label: t('Capacité'), superadmin: false },
 ]
 
 const intros = (): Record<Section, string> => ({
@@ -181,6 +182,7 @@ const intros = (): Record<Section, string> => ({
   discord: t('L’application Discord qui permet de se connecter avec Discord.'),
   notifications: t('Les alertes envoyées aux admins dans un salon Discord.'),
   backups: t('Où vont les sauvegardes des volumes des projets docker-compose : un stockage compatible S3, hors des nodes, chiffré par restic.'),
+  capacity: t('Ce que les apps peuvent réserver sur chaque node.'),
 })
 
 export default function Settings({ superadmin, section, onRenamed }: { superadmin: boolean; section?: string; onRenamed: () => void }) {
@@ -212,6 +214,7 @@ export default function Settings({ superadmin, section, onRenamed }: { superadmi
         )}
         {current.id === 'notifications' && <NotifyPanel />}
         {current.id === 'backups' && <BackupsPanel />}
+        {current.id === 'capacity' && <CapacityPanel />}
       </div>
     </div>
   )
@@ -414,6 +417,63 @@ function BackupsPanel() {
         </p>
       </section>
     </>
+  )
+}
+
+/** Admins: how much of the nodes the apps can reserve. */
+function CapacityPanel() {
+  const [form, setForm] = useState<{ memory: string; cpu: string } | null>(null)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const loaded = (o: Overcommit) => setForm({ memory: String(o.memoryPercent), cpu: String(o.cpuPercent) })
+  useEffect(() => {
+    api.capacitySettings().then(loaded, (err) => setError(errorMessage(err)))
+  }, [])
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    setSaved(false)
+    try {
+      loaded(await api.saveCapacitySettings({ memoryPercent: Number(form!.memory), cpuPercent: Number(form!.cpu) }))
+      setSaved(true)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!form) return error ? <p className="error">{error}</p> : null
+  return (
+    <form className="panel" onSubmit={save}>
+      <h2>{t('Sur-engagement')}</h2>
+      <p className="muted">
+        {t('Chaque app réserve sa mémoire maximale sur son node, même arrêtée, et du CPU si elle en demande. À 100 %, les apps se partagent la machine moins 10 % gardés pour son système. Au-delà, on accepte plus d’apps que la machine ne peut en servir si toutes utilisent leur maximum en même temps : à court de mémoire, elle arrête des apps.')}
+      </p>
+      <div className="form-row">
+        <label className="field">
+          <span>{t('RAM (%)')}</span>
+          <input type="number" min={100} max={1000} value={form.memory} onChange={(e) => setForm({ ...form, memory: e.target.value })} required />
+        </label>
+        <label className="field">
+          <span>{t('CPU (%)')}</span>
+          <input type="number" min={100} max={1000} value={form.cpu} onChange={(e) => setForm({ ...form, cpu: e.target.value })} required />
+        </label>
+      </div>
+      <p className="muted">{t('Vérifié à la création, au déplacement et quand une app demande plus. Les apps déjà là continuent de tourner.')}</p>
+      {error && <p className="error">{error}</p>}
+      <div className="panel-footer">
+        {saved && <span className="muted">{t('Enregistré.')}</span>}
+        <span className="spacer" />
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? t('Enregistrement…') : t('Enregistrer')}
+        </button>
+      </div>
+    </form>
   )
 }
 
