@@ -8,7 +8,7 @@ Un seul flux gRPC bidirectionnel (`AgentService.Connect`, défini dans `proto/ag
 |---|---|---|
 | agent → server | `Hello` (hostname, OS, arch, CPU, RAM, disque, version Docker) | premier message |
 | agent → server | `Metrics` (CPU %, RAM et disque utilisés, conteneurs actifs) | toutes les 5 s |
-| agent → server | `AppStatuses` (état, code de sortie, OOM, port publié, redémarrages, CPU et mémoire… par app) | toutes les 3 s |
+| agent → server | `AppStatuses` (état, code de sortie, OOM, port publié, redémarrages, CPU et mémoire, version en ligne… par app) | toutes les 3 s |
 | agent → server | `ExternalContainers` (conteneurs que Forgeyard n'a pas créés, avec CPU et mémoire) | toutes les 10 s |
 | agent → server | `LogLine` | pendant qu'un utilisateur regarde des logs |
 | server → agent | `Welcome` (id et nom du node) | après `Hello` |

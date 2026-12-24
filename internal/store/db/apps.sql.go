@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 )
 
 const appExistsByName = `-- name: AppExistsByName :one
@@ -62,9 +63,9 @@ func (q *Queries) CountAppsByNode(ctx context.Context) ([]CountAppsByNodeRow, er
 }
 
 const createApp = `-- name: CreateApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, port, env_sealed, memory_mb, volumes, gpu, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, port, env_sealed, memory_mb, volumes, gpu, deployed_by, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by
 `
 
 type CreateAppParams struct {
@@ -79,6 +80,7 @@ type CreateAppParams struct {
 	MemoryMb   int64
 	Volumes    string
 	Gpu        string
+	DeployedBy sql.NullInt64
 	CreatedAt  int64
 	UpdatedAt  int64
 }
@@ -96,6 +98,7 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		arg.MemoryMb,
 		arg.Volumes,
 		arg.Gpu,
+		arg.DeployedBy,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -131,6 +134,8 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }
@@ -154,7 +159,7 @@ func (q *Queries) DeleteAppLogoImage(ctx context.Context, appID int64) error {
 }
 
 const finishMove = `-- name: FinishMove :one
-UPDATE apps SET moving_from = 0 WHERE id = ? AND moving_from != 0 RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+UPDATE apps SET moving_from = 0 WHERE id = ? AND moving_from != 0 RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by
 `
 
 func (q *Queries) FinishMove(ctx context.Context, id int64) (App, error) {
@@ -191,12 +196,14 @@ func (q *Queries) FinishMove(ctx context.Context, id int64) (App, error) {
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized FROM apps WHERE id = ?
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by FROM apps WHERE id = ?
 `
 
 func (q *Queries) GetApp(ctx context.Context, id int64) (App, error) {
@@ -233,12 +240,14 @@ func (q *Queries) GetApp(ctx context.Context, id int64) (App, error) {
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }
 
 const getAppByName = `-- name: GetAppByName :one
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized FROM apps WHERE name = ?
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by FROM apps WHERE name = ?
 `
 
 func (q *Queries) GetAppByName(ctx context.Context, name string) (App, error) {
@@ -275,6 +284,8 @@ func (q *Queries) GetAppByName(ctx context.Context, name string) (App, error) {
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }
@@ -308,7 +319,7 @@ func (q *Queries) GetImageLogo(ctx context.Context, repo string) (ImageLogo, err
 }
 
 const listApps = `-- name: ListApps :many
-SELECT apps.id, apps.name, apps.owner_id, apps.node_id, apps.image, apps.port, apps.env_sealed, apps.running, apps.memory_mb, apps.generation, apps.dns_name, apps.created_at, apps.updated_at, apps.public, apps.logo_mode, apps.logo_color, apps.logo_updated_at, apps.crash_suspended, apps.moving_from, apps.moved_at, apps.dockerfile, apps.kind, apps.port_source, apps.volumes, apps.stack_id, apps.service, apps.service_spec, apps.gpu, apps.bind_mounts, apps.bind_authorized, users.display_name AS owner_name, users.apps_suspended AS owner_suspended, nodes.name AS node_name
+SELECT apps.id, apps.name, apps.owner_id, apps.node_id, apps.image, apps.port, apps.env_sealed, apps.running, apps.memory_mb, apps.generation, apps.dns_name, apps.created_at, apps.updated_at, apps.public, apps.logo_mode, apps.logo_color, apps.logo_updated_at, apps.crash_suspended, apps.moving_from, apps.moved_at, apps.dockerfile, apps.kind, apps.port_source, apps.volumes, apps.stack_id, apps.service, apps.service_spec, apps.gpu, apps.bind_mounts, apps.bind_authorized, apps.pinned_image, apps.deployed_by, users.display_name AS owner_name, users.apps_suspended AS owner_suspended, nodes.name AS node_name
 FROM apps
 JOIN users ON users.id = apps.owner_id
 JOIN nodes ON nodes.id = apps.node_id
@@ -362,6 +373,8 @@ func (q *Queries) ListApps(ctx context.Context) ([]ListAppsRow, error) {
 			&i.App.Gpu,
 			&i.App.BindMounts,
 			&i.App.BindAuthorized,
+			&i.App.PinnedImage,
+			&i.App.DeployedBy,
 			&i.OwnerName,
 			&i.OwnerSuspended,
 			&i.NodeName,
@@ -380,7 +393,7 @@ func (q *Queries) ListApps(ctx context.Context) ([]ListAppsRow, error) {
 }
 
 const listAppsByNode = `-- name: ListAppsByNode :many
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized FROM apps WHERE node_id = ? ORDER BY id
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by FROM apps WHERE node_id = ? ORDER BY id
 `
 
 func (q *Queries) ListAppsByNode(ctx context.Context, nodeID int64) ([]App, error) {
@@ -423,6 +436,8 @@ func (q *Queries) ListAppsByNode(ctx context.Context, nodeID int64) ([]App, erro
 			&i.Gpu,
 			&i.BindMounts,
 			&i.BindAuthorized,
+			&i.PinnedImage,
+			&i.DeployedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -438,7 +453,7 @@ func (q *Queries) ListAppsByNode(ctx context.Context, nodeID int64) ([]App, erro
 }
 
 const listAppsByOwner = `-- name: ListAppsByOwner :many
-SELECT apps.id, apps.name, apps.owner_id, apps.node_id, apps.image, apps.port, apps.env_sealed, apps.running, apps.memory_mb, apps.generation, apps.dns_name, apps.created_at, apps.updated_at, apps.public, apps.logo_mode, apps.logo_color, apps.logo_updated_at, apps.crash_suspended, apps.moving_from, apps.moved_at, apps.dockerfile, apps.kind, apps.port_source, apps.volumes, apps.stack_id, apps.service, apps.service_spec, apps.gpu, apps.bind_mounts, apps.bind_authorized, users.display_name AS owner_name, users.apps_suspended AS owner_suspended, nodes.name AS node_name
+SELECT apps.id, apps.name, apps.owner_id, apps.node_id, apps.image, apps.port, apps.env_sealed, apps.running, apps.memory_mb, apps.generation, apps.dns_name, apps.created_at, apps.updated_at, apps.public, apps.logo_mode, apps.logo_color, apps.logo_updated_at, apps.crash_suspended, apps.moving_from, apps.moved_at, apps.dockerfile, apps.kind, apps.port_source, apps.volumes, apps.stack_id, apps.service, apps.service_spec, apps.gpu, apps.bind_mounts, apps.bind_authorized, apps.pinned_image, apps.deployed_by, users.display_name AS owner_name, users.apps_suspended AS owner_suspended, nodes.name AS node_name
 FROM apps
 JOIN users ON users.id = apps.owner_id
 JOIN nodes ON nodes.id = apps.node_id
@@ -493,6 +508,8 @@ func (q *Queries) ListAppsByOwner(ctx context.Context, ownerID int64) ([]ListApp
 			&i.App.Gpu,
 			&i.App.BindMounts,
 			&i.App.BindAuthorized,
+			&i.App.PinnedImage,
+			&i.App.DeployedBy,
 			&i.OwnerName,
 			&i.OwnerSuspended,
 			&i.NodeName,
@@ -511,7 +528,7 @@ func (q *Queries) ListAppsByOwner(ctx context.Context, ownerID int64) ([]ListApp
 }
 
 const listAppsByOwnerID = `-- name: ListAppsByOwnerID :many
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized FROM apps WHERE owner_id = ? ORDER BY id
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by FROM apps WHERE owner_id = ? ORDER BY id
 `
 
 func (q *Queries) ListAppsByOwnerID(ctx context.Context, ownerID int64) ([]App, error) {
@@ -554,6 +571,8 @@ func (q *Queries) ListAppsByOwnerID(ctx context.Context, ownerID int64) ([]App, 
 			&i.Gpu,
 			&i.BindMounts,
 			&i.BindAuthorized,
+			&i.PinnedImage,
+			&i.DeployedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -569,7 +588,7 @@ func (q *Queries) ListAppsByOwnerID(ctx context.Context, ownerID int64) ([]App, 
 }
 
 const listAppsByUser = `-- name: ListAppsByUser :many
-SELECT apps.id, apps.name, apps.owner_id, apps.node_id, apps.image, apps.port, apps.env_sealed, apps.running, apps.memory_mb, apps.generation, apps.dns_name, apps.created_at, apps.updated_at, apps.public, apps.logo_mode, apps.logo_color, apps.logo_updated_at, apps.crash_suspended, apps.moving_from, apps.moved_at, apps.dockerfile, apps.kind, apps.port_source, apps.volumes, apps.stack_id, apps.service, apps.service_spec, apps.gpu, apps.bind_mounts, apps.bind_authorized, users.display_name AS owner_name, users.apps_suspended AS owner_suspended, nodes.name AS node_name
+SELECT apps.id, apps.name, apps.owner_id, apps.node_id, apps.image, apps.port, apps.env_sealed, apps.running, apps.memory_mb, apps.generation, apps.dns_name, apps.created_at, apps.updated_at, apps.public, apps.logo_mode, apps.logo_color, apps.logo_updated_at, apps.crash_suspended, apps.moving_from, apps.moved_at, apps.dockerfile, apps.kind, apps.port_source, apps.volumes, apps.stack_id, apps.service, apps.service_spec, apps.gpu, apps.bind_mounts, apps.bind_authorized, apps.pinned_image, apps.deployed_by, users.display_name AS owner_name, users.apps_suspended AS owner_suspended, nodes.name AS node_name
 FROM apps
 JOIN users ON users.id = apps.owner_id
 JOIN nodes ON nodes.id = apps.node_id
@@ -629,6 +648,8 @@ func (q *Queries) ListAppsByUser(ctx context.Context, userID int64) ([]ListAppsB
 			&i.App.Gpu,
 			&i.App.BindMounts,
 			&i.App.BindAuthorized,
+			&i.App.PinnedImage,
+			&i.App.DeployedBy,
 			&i.OwnerName,
 			&i.OwnerSuspended,
 			&i.NodeName,
@@ -647,7 +668,7 @@ func (q *Queries) ListAppsByUser(ctx context.Context, userID int64) ([]ListAppsB
 }
 
 const listAppsForNode = `-- name: ListAppsForNode :many
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized FROM apps WHERE node_id = ?1 OR moving_from = ?1 ORDER BY id
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by FROM apps WHERE node_id = ?1 OR moving_from = ?1 ORDER BY id
 `
 
 // The apps a node runs: its own, and the ones leaving it for another node.
@@ -691,6 +712,8 @@ func (q *Queries) ListAppsForNode(ctx context.Context, nodeID int64) ([]App, err
 			&i.Gpu,
 			&i.BindMounts,
 			&i.BindAuthorized,
+			&i.PinnedImage,
+			&i.DeployedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -706,7 +729,7 @@ func (q *Queries) ListAppsForNode(ctx context.Context, nodeID int64) ([]App, err
 }
 
 const listPublicAppsByOwner = `-- name: ListPublicAppsByOwner :many
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized FROM apps WHERE owner_id = ? AND public = 1 ORDER BY name
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by FROM apps WHERE owner_id = ? AND public = 1 ORDER BY name
 `
 
 func (q *Queries) ListPublicAppsByOwner(ctx context.Context, ownerID int64) ([]App, error) {
@@ -749,6 +772,8 @@ func (q *Queries) ListPublicAppsByOwner(ctx context.Context, ownerID int64) ([]A
 			&i.Gpu,
 			&i.BindMounts,
 			&i.BindAuthorized,
+			&i.PinnedImage,
+			&i.DeployedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -764,7 +789,7 @@ func (q *Queries) ListPublicAppsByOwner(ctx context.Context, ownerID int64) ([]A
 }
 
 const moveApp = `-- name: MoveApp :one
-UPDATE apps SET moving_from = ?, node_id = ?, moved_at = ?, updated_at = ? WHERE id = ? RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+UPDATE apps SET moving_from = ?, node_id = ?, moved_at = ?, updated_at = ? WHERE id = ? RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by
 `
 
 type MoveAppParams struct {
@@ -815,6 +840,8 @@ func (q *Queries) MoveApp(ctx context.Context, arg MoveAppParams) (App, error) {
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }
@@ -874,6 +901,21 @@ func (q *Queries) SetAppDNSName(ctx context.Context, arg SetAppDNSNameParams) er
 	return err
 }
 
+const setAppDeployment = `-- name: SetAppDeployment :exec
+UPDATE apps SET pinned_image = ?, deployed_by = ? WHERE id = ?
+`
+
+type SetAppDeploymentParams struct {
+	PinnedImage string
+	DeployedBy  sql.NullInt64
+	ID          int64
+}
+
+func (q *Queries) SetAppDeployment(ctx context.Context, arg SetAppDeploymentParams) error {
+	_, err := q.db.ExecContext(ctx, setAppDeployment, arg.PinnedImage, arg.DeployedBy, arg.ID)
+	return err
+}
+
 const setAppLogo = `-- name: SetAppLogo :exec
 UPDATE apps SET logo_mode = ?, logo_color = ?, logo_updated_at = ? WHERE id = ?
 `
@@ -910,7 +952,7 @@ func (q *Queries) SetAppPublic(ctx context.Context, arg SetAppPublicParams) erro
 }
 
 const setAppRunning = `-- name: SetAppRunning :one
-UPDATE apps SET running = ?, generation = generation + ?, updated_at = ? WHERE id = ? RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+UPDATE apps SET running = ?, generation = generation + ?, updated_at = ? WHERE id = ? RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by
 `
 
 type SetAppRunningParams struct {
@@ -959,6 +1001,8 @@ func (q *Queries) SetAppRunning(ctx context.Context, arg SetAppRunningParams) (A
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }
@@ -978,7 +1022,7 @@ func (q *Queries) StopAppsByOwner(ctx context.Context, arg StopAppsByOwnerParams
 }
 
 const suspendCrashingApp = `-- name: SuspendCrashingApp :one
-UPDATE apps SET running = 0, crash_suspended = 1, updated_at = ? WHERE id = ? AND running = 1 RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+UPDATE apps SET running = 0, crash_suspended = 1, updated_at = ? WHERE id = ? AND running = 1 RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by
 `
 
 type SuspendCrashingAppParams struct {
@@ -1020,26 +1064,30 @@ func (q *Queries) SuspendCrashingApp(ctx context.Context, arg SuspendCrashingApp
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }
 
 const updateAppConfig = `-- name: UpdateAppConfig :one
-UPDATE apps SET image = ?, dockerfile = ?, port = ?, env_sealed = ?, memory_mb = ?, volumes = ?, gpu = ?, generation = generation + 1, updated_at = ?
+UPDATE apps SET image = ?, dockerfile = ?, port = ?, env_sealed = ?, memory_mb = ?, volumes = ?, gpu = ?, pinned_image = ?, deployed_by = ?, generation = generation + 1, updated_at = ?
 WHERE id = ?
-RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, pinned_image, deployed_by
 `
 
 type UpdateAppConfigParams struct {
-	Image      string
-	Dockerfile string
-	Port       int64
-	EnvSealed  string
-	MemoryMb   int64
-	Volumes    string
-	Gpu        string
-	UpdatedAt  int64
-	ID         int64
+	Image       string
+	Dockerfile  string
+	Port        int64
+	EnvSealed   string
+	MemoryMb    int64
+	Volumes     string
+	Gpu         string
+	PinnedImage string
+	DeployedBy  sql.NullInt64
+	UpdatedAt   int64
+	ID          int64
 }
 
 func (q *Queries) UpdateAppConfig(ctx context.Context, arg UpdateAppConfigParams) (App, error) {
@@ -1051,6 +1099,8 @@ func (q *Queries) UpdateAppConfig(ctx context.Context, arg UpdateAppConfigParams
 		arg.MemoryMb,
 		arg.Volumes,
 		arg.Gpu,
+		arg.PinnedImage,
+		arg.DeployedBy,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -1086,6 +1136,8 @@ func (q *Queries) UpdateAppConfig(ctx context.Context, arg UpdateAppConfigParams
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.PinnedImage,
+		&i.DeployedBy,
 	)
 	return i, err
 }

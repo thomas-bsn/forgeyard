@@ -8,8 +8,8 @@ Une app ou un projet a un **propriétaire** (`owner_id`) et, en plus, des **memb
 
 | | viewer | contributor | owner (et admin) |
 |---|---|---|---|
-| état, événements, usage, réseau, logs | oui | oui | oui |
-| déployer, redémarrer, arrêter, modifier la config, l'image, les variables, le logo, les sauvegardes | | oui | oui |
+| état, événements, versions, usage, réseau, logs | oui | oui | oui |
+| déployer, revenir à une version, redémarrer, arrêter, modifier la config, l'image, les variables, le logo, les sauvegardes | | oui | oui |
 | voir le compose, le Dockerfile et les noms des variables | | oui | oui |
 | afficher les valeurs des variables | | | oui (tracé dans les événements) |
 | supprimer, renommer, publier sur le profil, déplacer | | | oui |

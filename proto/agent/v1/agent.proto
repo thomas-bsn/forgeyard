@@ -328,6 +328,9 @@ message AppSpec {
   repeated BindMount bind_mounts = 17;
   bool bind_authorized = 18;
   repeated string protected_host_paths = 19;
+  // built_image: the ID of an image already built from dockerfile, run again if it is still on the node
+  // (going back to a previous version); otherwise the node builds it again.
+  string built_image = 23;
 }
 
 message GpuRequest {
@@ -414,6 +417,14 @@ message AppStatus {
   // them, and the container's own CPU limit in cores (0 without one).
   double cpu_cores = 13;
   double cpu_limit = 14;
+  // online: the version that went online, once the app's current spec runs and is ready. Not set while a
+  // previous version still serves.
+  OnlineVersion online = 17;
+}
+
+message OnlineVersion {
+  int64 generation = 1; // AppSpec.generation
+  string image = 2;     // what it runs: repo@sha256:… when pulled, the image's ID when built on the node
 }
 
 message StartLogs {

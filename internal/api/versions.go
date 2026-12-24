@@ -1,0 +1,268 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/thomas-bsn/forgeyard/internal/agentpb"
+	"github.com/thomas-bsn/forgeyard/internal/store/db"
+)
+
+// The versions of a standalone app: what really went online, to go back to. An edit whose deployment
+// failed is not one.
+
+func deployer(r *http.Request) sql.NullInt64 {
+	return sql.NullInt64{Int64: currentUser(r).ID, Valid: true}
+}
+
+// runImage is the image a node runs for an app, and the one it built earlier when there is one to reuse.
+// After going back to a version, a pulled image is its digest: its tag may have moved since.
+func runImage(a db.App) (image, built string) {
+	if a.PinnedImage != "" && a.Dockerfile == "" {
+		return a.PinnedImage, ""
+	}
+	return a.Image, a.PinnedImage
+}
+
+// recordVersion keeps the version of an app its node reports online.
+func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := s.store.InTx(ctx, func(q *db.Queries) error {
+		a, err := q.GetApp(ctx, appID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// Changed since: the row no longer tells what runs, and the current version is reported next.
+		if a.NodeID != nodeID || a.StackID != 0 || a.Generation != v.GetGeneration() || v.GetImage() == "" {
+			return nil
+		}
+		last, err := q.LatestAppVersion(ctx, appID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if last.Generation == a.Generation && last.NodeID == nodeID {
+				return nil
+			}
+			same, err := s.sameVersion(last, a, v.GetImage())
+			if err != nil {
+				return err
+			}
+			if same {
+				return q.SetAppVersionOnline(ctx, db.SetAppVersionOnlineParams{Generation: a.Generation, NodeID: nodeID, ID: last.ID})
+			}
+		}
+		if err := q.AddAppVersion(ctx, db.AddAppVersionParams{
+			AppID: a.ID, Generation: a.Generation, NodeID: nodeID, Image: a.Image, Dockerfile: a.Dockerfile, ImageDigest: v.GetImage(),
+			Port: a.Port, EnvSealed: a.EnvSealed, MemoryMb: a.MemoryMb, Volumes: a.Volumes, Gpu: a.Gpu, DeployedBy: a.DeployedBy, OnlineAt: time.Now().Unix(),
+		}); err != nil {
+			return err
+		}
+		return q.PruneAppVersions(ctx, a.ID)
+	})
+	if err != nil {
+		s.logger.Error("recording an app version failed", "app_id", appID, "err", err)
+	}
+}
+
+func (s *Server) sameVersion(v db.AppVersion, a db.App, digest string) (bool, error) {
+	if v.ImageDigest != digest || v.Image != a.Image || v.Dockerfile != a.Dockerfile || v.Port != a.Port || v.MemoryMb != a.MemoryMb || v.Volumes != a.Volumes || v.Gpu != a.Gpu {
+		return false, nil
+	}
+	was, err := s.openEnv(v.EnvSealed)
+	if err != nil {
+		return false, err
+	}
+	is, err := s.openEnv(a.EnvSealed)
+	return maps.Equal(was, is), err
+}
+
+// envChange names the variables that going back to a version changes, never their values.
+type envChange struct {
+	Added   []string `json:"added,omitempty"`
+	Changed []string `json:"changed,omitempty"`
+	Removed []string `json:"removed,omitempty"`
+}
+
+func envChanges(from, to map[string]string) *envChange {
+	c := &envChange{}
+	for _, k := range slices.Sorted(maps.Keys(to)) {
+		if v, ok := from[k]; !ok {
+			c.Added = append(c.Added, k)
+		} else if v != to[k] {
+			c.Changed = append(c.Changed, k)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(from)) {
+		if _, ok := to[k]; !ok {
+			c.Removed = append(c.Removed, k)
+		}
+	}
+	return c
+}
+
+type appVersionResponse struct {
+	ID          int64       `json:"id"`
+	OnlineAt    int64       `json:"onlineAt"`
+	By          string      `json:"by,omitempty"`
+	Image       string      `json:"image"`
+	Built       bool        `json:"built"` // from a Dockerfile: going back may build it again
+	ImageDigest string      `json:"imageDigest"`
+	Port        int64       `json:"port"`
+	MemoryMB    int64       `json:"memoryMb"`
+	Volumes     []string    `json:"volumes"`
+	GPU         *gpuRequest `json:"gpu,omitempty"`
+	Current     bool        `json:"current"`       // the last one that went online
+	Restorable  bool        `json:"restorable"`    // not what the app is already set to run
+	Env         *envChange  `json:"env,omitempty"` // for who may change the variables
+}
+
+func (s *Server) handleListAppVersions(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.appFromPath(w, r, actView)
+	if !ok {
+		return
+	}
+	canUpdate, err := s.can(r.Context(), currentUser(r), appResource(a), actUpdate)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	rows, err := s.store.ListAppVersions(r.Context(), a.ID)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	env, err := s.openEnv(a.EnvSealed)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	out := make([]appVersionResponse, 0, len(rows))
+	for i, row := range rows {
+		v := row.AppVersion
+		as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
+		resp := appVersionResponse{
+			ID: v.ID, OnlineAt: v.OnlineAt, By: row.DeployedByName, Image: v.Image, Built: v.Dockerfile != "", ImageDigest: v.ImageDigest,
+			Port: v.Port, MemoryMB: v.MemoryMb, Volumes: appVolumes(as), GPU: appGpu(as),
+			Current: i == 0, Restorable: i != 0 || v.Generation != a.Generation,
+		}
+		if canUpdate {
+			was, err := s.openEnv(v.EnvSealed)
+			if err != nil {
+				s.internalError(w, r, err)
+				return
+			}
+			resp.Env = envChanges(env, was)
+		}
+		out = append(out, resp)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleRestoreAppVersion goes back to a previous version: an ordinary deployment of its configuration
+// and its image, under the same checks as an edit and a start. The data of the volumes is left alone.
+func (s *Server) handleRestoreAppVersion(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a, ok := s.appFromPath(w, r, actUpdate)
+	if !ok {
+		return
+	}
+	if canDeploy, err := s.can(ctx, currentUser(r), appResource(a), actDeploy); err != nil {
+		s.internalError(w, r, err)
+		return
+	} else if !canDeploy {
+		writeError(w, http.StatusForbidden, errRole)
+		return
+	}
+	if a.StackID != 0 {
+		writeError(w, http.StatusConflict, errStackApp)
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("version"), 10, 64)
+	v, err := s.store.GetAppVersion(ctx, db.GetAppVersionParams{ID: id, AppID: a.ID})
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "cette version n'est plus gardée")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if v.Generation == a.Generation {
+		writeError(w, http.StatusConflict, "l'app est déjà sur cette version")
+		return
+	}
+	if len(appBinds(a)) > 0 && a.BindAuthorized == 0 {
+		writeError(w, http.StatusConflict, errBindRevoked.Error())
+		return
+	}
+	owner, err := s.store.GetUserByID(ctx, a.OwnerID)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if owner.AppsSuspended != 0 {
+		writeError(w, http.StatusForbidden, errSuspended)
+		return
+	}
+	env, err := s.openEnv(v.EnvSealed)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
+	s.deployConfig(w, r, a, appInput{
+		Kind: a.Kind, Image: v.Image, Dockerfile: v.Dockerfile, Port: int(v.Port), Env: env,
+		MemoryMB: int(v.MemoryMb), Volumes: appVolumes(as), GPU: appGpu(as),
+	}, &v)
+}
+
+// restoreVersion saves the checked configuration of a previous version and starts the app on it.
+func (s *Server) restoreVersion(w http.ResponseWriter, r *http.Request, params db.UpdateAppConfigParams) {
+	ctx := r.Context()
+	var a db.App
+	err := s.store.InTx(ctx, func(q *db.Queries) error {
+		current, err := q.UpdateAppConfig(ctx, params)
+		if err != nil {
+			return err
+		}
+		if len(appBinds(current)) > 0 && current.BindAuthorized == 0 {
+			return errBindRevoked // revoked meanwhile
+		}
+		// Like starting it: a crash-suspended app gets a fresh count.
+		if err := q.ClearCrashSuspension(ctx, params.ID); err != nil {
+			return err
+		}
+		a, err = q.SetAppRunning(ctx, db.SetAppRunningParams{Running: 1, UpdatedAt: params.UpdatedAt, ID: params.ID})
+		return err
+	})
+	if errors.Is(err, errBindRevoked) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	s.mu.Lock()
+	delete(s.crashes, a.ID)
+	s.mu.Unlock()
+	source, built := runImage(a)
+	if built != "" {
+		source = "Dockerfile (" + a.Image + ")"
+	}
+	s.appEventBy(a.ID, currentUser(r).ID, eventInfo, "Retour à une version précédente par "+currentUser(r).DisplayName+" : "+source)
+	s.logger.Info("app version restored", "app", a.Name, "image", source, "by", currentUser(r).DisplayName)
+	s.push(ctx, a.NodeID)
+	s.writeApp(w, r, http.StatusOK, a, true)
+}

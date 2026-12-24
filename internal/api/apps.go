@@ -259,8 +259,9 @@ func (s *Server) desiredState(ctx context.Context, nodeID int64) (*agentpb.Desir
 				running = false
 			}
 		}
+		image, built := runImage(a)
 		d.Apps = append(d.Apps, &agentpb.AppSpec{
-			Id: a.ID, Name: a.Name, Image: a.Image, Port: int32(a.Port), Env: env,
+			Id: a.ID, Name: a.Name, Image: image, BuiltImage: built, Port: int32(a.Port), Env: env,
 			Hostname: webHost(c, a), Running: running, BindMounts: binds, BindAuthorized: a.BindAuthorized != 0, ProtectedHostPaths: s.protectedBindPaths(node),
 			MemoryBytes: a.MemoryMb << 20, Generation: a.Generation, Leaving: a.MovingFrom == nodeID,
 			Dockerfile: a.Dockerfile, Sandbox: a.Kind == kindSandbox, Volumes: appVolumes(a), Stack: stacks[a.ID], Gpu: appGpu(a).spec(),
@@ -839,7 +840,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	app, err := s.store.CreateApp(ctx, db.CreateAppParams{
 		Name: in.Name, OwnerID: currentUser(r).ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port),
 		Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU),
-		EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), CreatedAt: now, UpdatedAt: now,
+		EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), DeployedBy: deployer(r), CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		writeError(w, http.StatusConflict, "une app porte déjà ce nom")
@@ -905,6 +906,12 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	s.deployConfig(w, r, a, in, nil)
+}
+
+// deployConfig checks a configuration and deploys it to an app: the one of its form, or the one of a
+// previous version, which then runs its exact image and starts the app if it was stopped.
+func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, in appInput, version *db.AppVersion) {
 	// GPUs, like host folders and nodes, are not for a contributor to hand themselves.
 	if sealGpu(in.GPU) != sealGpu(appGpu(a)) {
 		isOwner, err := s.can(r.Context(), currentUser(r), appResource(a), actGrantHost)
@@ -951,10 +958,22 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	if in.Dockerfile != "" {
 		in.Image = builtImage(a.Name, in.Dockerfile)
 	}
-	a, err = s.store.UpdateAppConfig(r.Context(), db.UpdateAppConfigParams{
+	pinned := ""
+	if version != nil {
+		pinned = version.ImageDigest
+	} else if in.Image == a.Image && in.Dockerfile == a.Dockerfile {
+		pinned = a.PinnedImage // still the version it went back to
+	}
+	params := db.UpdateAppConfigParams{
+		PinnedImage: pinned, DeployedBy: deployer(r),
 		Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
 		UpdatedAt: time.Now().Unix(), ID: a.ID,
-	})
+	}
+	if version != nil {
+		s.restoreVersion(w, r, params)
+		return
+	}
+	a, err = s.store.UpdateAppConfig(r.Context(), params)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -1009,6 +1028,15 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if params.Running == 1 && len(appBinds(current)) > 0 && current.BindAuthorized == 0 {
 			return errBindRevoked
+		}
+		if params.Running == 1 {
+			pinned := current.PinnedImage
+			if action == "redeploy" {
+				pinned = "" // redeploying takes the latest image again
+			}
+			if err := q.SetAppDeployment(r.Context(), db.SetAppDeploymentParams{PinnedImage: pinned, DeployedBy: deployer(r), ID: a.ID}); err != nil {
+				return err
+			}
 		}
 		a, err = q.SetAppRunning(r.Context(), params)
 		return err

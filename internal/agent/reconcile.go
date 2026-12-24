@@ -60,6 +60,7 @@ type Reconciler struct {
 	cpuSeen    map[int64]cpuSample   // app → previous CPU counters, to compute use between two reports
 	failedOut  map[int64]string      // app → spec hash of a new version that did not start, not retried
 	waiting    map[int64]waitState   // service of a stack → why it has not started yet
+	ranImage   map[int64]ranImage    // app → the exact image of its container
 	relaysHash string                // the relays last written into Traefik's container
 	trigger    chan struct{}
 }
@@ -69,7 +70,7 @@ func NewReconciler(dc *docker.Client, logger *slog.Logger) *Reconciler {
 	return &Reconciler{
 		dc: dc, logger: logger, trigger: make(chan struct{}, 1),
 		progress: map[int64]string{}, lastError: map[int64]string{}, cpuSeen: map[int64]cpuSample{},
-		failedOut: map[int64]string{}, waiting: map[int64]waitState{},
+		failedOut: map[int64]string{}, waiting: map[int64]waitState{}, ranImage: map[int64]ranImage{},
 	}
 }
 
@@ -346,11 +347,20 @@ func (r *Reconciler) dropBuiltImage(ctx context.Context, image string) {
 // fetchImage gets an app's image on the node: built from its Dockerfile, or pulled.
 func (r *Reconciler) fetchImage(ctx context.Context, app *agentpb.AppSpec) error {
 	if app.GetDockerfile() != "" {
+		if r.reuseBuiltImage(ctx, app) {
+			return nil
+		}
 		r.setProgress(app.GetId(), "building")
 		if err := r.dc.Build(ctx, app.GetImage(), app.GetDockerfile()); err != nil {
 			return fmt.Errorf("construction de l'image : %w", err)
 		}
 		return nil
+	}
+	// A digest always names the same image: no need for its registry, which may have dropped it.
+	if strings.Contains(app.GetImage(), "@sha256:") {
+		if _, err := r.dc.InspectImage(ctx, app.GetImage()); err == nil {
+			return nil
+		}
 	}
 	r.setProgress(app.GetId(), "pulling")
 	var auth *docker.RegistryAuth
@@ -698,6 +708,7 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 			switch ct.State.Status {
 			case "running":
 				st.State = "running"
+				st.Online = r.onlineVersion(ctx, app, ct, d.GetIngress().GetMode())
 				r.sampleUsage(ctx, app.GetId(), ct, st)
 				st.ListeningPorts = listeningPorts(ct.State.Pid)
 			case "restarting":
@@ -721,6 +732,11 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 	for id := range r.cpuSeen {
 		if !slices.ContainsFunc(d.GetApps(), func(a *agentpb.AppSpec) bool { return a.GetId() == id }) {
 			delete(r.cpuSeen, id)
+		}
+	}
+	for id := range r.ranImage {
+		if !slices.ContainsFunc(d.GetApps(), func(a *agentpb.AppSpec) bool { return a.GetId() == id }) {
+			delete(r.ranImage, id)
 		}
 	}
 	r.mu.Unlock()
