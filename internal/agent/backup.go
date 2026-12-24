@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,6 +137,14 @@ func (b *backupRun) ensureRepo(ctx context.Context) error {
 
 // backup saves the volume (or its database), then forgets the snapshots beyond the ones kept.
 func (b *backupRun) backup(ctx context.Context, res *agentpb.BackupResult) error {
+	if b.job.GetPostgres() == nil {
+		// Docker would create a missing volume, and its empty snapshots would push the good ones out.
+		if exists, err := b.volumeExists(ctx, b.job.GetVolume()); err != nil {
+			return err
+		} else if !exists {
+			return fmt.Errorf("le volume %s n'existe pas sur ce node", b.job.GetVolume())
+		}
+	}
 	if err := b.ensureRepo(ctx); err != nil {
 		return err
 	}
@@ -165,6 +174,11 @@ func (b *backupRun) backup(ctx context.Context, res *agentpb.BackupResult) error
 		}
 	}
 	return nil
+}
+
+func (b *backupRun) volumeExists(ctx context.Context, name string) (bool, error) {
+	vols, err := b.dc.ListVolumes(ctx, "name", name) // also lists the names that contain it
+	return slices.ContainsFunc(vols, func(v docker.Volume) bool { return v.Name == name }), err
 }
 
 // dumpPostgres streams pg_dump, run in the database's container, into restic. A dump that fails midway
@@ -263,19 +277,16 @@ func (b *backupRun) restore(ctx context.Context) error {
 		return err
 	}
 	target := b.job.GetTargetVolume()
-	if vols, err := b.dc.ListVolumes(ctx, "name", target); err == nil && len(vols) > 0 {
-		for _, v := range vols {
-			if v.Name == target {
-				return fmt.Errorf("le volume %s existe déjà : la restauration ne remplace jamais un volume", target)
-			}
-		}
+	if exists, err := b.volumeExists(ctx, target); err == nil && exists {
+		return fmt.Errorf("le volume %s existe déjà : la restauration ne remplace jamais un volume", target)
 	}
 	if err := b.dc.CreateVolume(ctx, target, b.job.GetTargetLabels()); err != nil {
 		return err
 	}
 	pg := b.job.GetPostgres()
 	if pg == nil {
-		out, err := b.restic(ctx, map[string]string{target: "/restore"}, false, nil, "restore", b.job.GetSnapshot()+":/data", "--target", "/restore")
+		// At the path it was saved from: /data itself gets its owner back, which an app not run as root needs.
+		out, err := b.restic(ctx, map[string]string{target: "/data"}, false, nil, "restore", b.job.GetSnapshot(), "--target", "/", "--include", "/data")
 		if err == nil && out.ExitCode != 0 {
 			err = failed("restauration", out)
 		}

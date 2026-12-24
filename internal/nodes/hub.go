@@ -117,6 +117,7 @@ type Live struct {
 	AgentVersion string
 	SelfUpdate   bool
 	BindMounts   bool
+	AppBackups   bool
 	// UpdatingSince is when it was asked to update (zero when not), UpdateError why its last update failed.
 	UpdatingSince time.Time
 	UpdateError   string
@@ -133,6 +134,7 @@ type session struct {
 	agentVersion  string
 	selfUpdate    bool
 	bindMounts    bool
+	appBackups    bool
 	updatingSince time.Time
 	updateError   string
 	updateStep    string
@@ -365,7 +367,7 @@ func (h *Hub) Live(nodeID int64) (live Live, ok bool) {
 	}
 	return Live{
 		ConnectedAt: s.connectedAt, Metrics: append([]*agentpb.Metrics(nil), s.metrics...),
-		AgentVersion: s.agentVersion, SelfUpdate: s.selfUpdate, BindMounts: s.bindMounts, UpdatingSince: s.updatingSince, UpdateError: s.updateError, UpdateStep: s.updateStep,
+		AgentVersion: s.agentVersion, SelfUpdate: s.selfUpdate, BindMounts: s.bindMounts, AppBackups: s.appBackups, UpdatingSince: s.updatingSince, UpdateError: s.updateError, UpdateStep: s.updateStep,
 		Topology: s.topology,
 	}, true
 }
@@ -540,6 +542,7 @@ func (h *Hub) Connect(stream agentpb.AgentService_ConnectServer) error {
 	sess := h.register(node.ID, cancel)
 	h.mu.Lock()
 	sess.agentVersion, sess.selfUpdate, sess.bindMounts = hello.GetAgentVersion(), hello.GetSelfUpdate(), hello.GetBindMounts()
+	sess.appBackups = hello.GetAppBackups()
 	h.mu.Unlock()
 	defer func() {
 		if h.unregister(node.ID, sess) && h.NodeChanged != nil {

@@ -259,11 +259,16 @@ func (s *Server) desiredState(ctx context.Context, nodeID int64) (*agentpb.Desir
 				running = false
 			}
 		}
+		overrides := appOverrides(a)[nodeID]
+		if len(overrides) > 0 && s.checkAppBackups(nodeID) != nil {
+			running = false
+		}
 		d.Apps = append(d.Apps, &agentpb.AppSpec{
 			Id: a.ID, Name: a.Name, Image: a.Image, Port: int32(a.Port), Env: env,
 			Hostname: webHost(c, a), Running: running, BindMounts: binds, BindAuthorized: a.BindAuthorized != 0, ProtectedHostPaths: s.protectedBindPaths(node),
 			MemoryBytes: a.MemoryMb << 20, Generation: a.Generation, Leaving: a.MovingFrom == nodeID,
 			Dockerfile: a.Dockerfile, Sandbox: a.Kind == kindSandbox, Volumes: appVolumes(a), Stack: stacks[a.ID], Gpu: appGpu(a).spec(),
+			VolumeOverrides: overrides,
 		})
 	}
 	if node.IsLocal != 0 {
@@ -556,6 +561,9 @@ func (s *Server) toAppResponse(a db.App, ownerName string, ownerSuspended bool, 
 			resp.State = "error"
 			resp.Error = "l'agent doit être mis à jour pour appliquer les bind mounts approuvés"
 		}
+	}
+	if len(appOverrides(a)[a.NodeID]) > 0 && s.checkAppBackups(a.NodeID) != nil {
+		resp.State, resp.Error = "error", errOldBackupAgent
 	}
 	return resp
 }
@@ -959,6 +967,7 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.stopRemovedBackups(r.Context(), a)
 	source := a.Image
 	if a.Dockerfile != "" {
 		source = "Dockerfile"
@@ -1120,7 +1129,8 @@ func (s *Server) appVolumeSizes(a db.App) map[string]int64 {
 	out := map[string]int64{}
 	if live, ok := s.nodes.Live(a.NodeID); ok && live.Topology != nil {
 		for _, v := range live.Topology.GetVolumes() {
-			if v.GetAppId() == a.ID {
+			// A path has several volumes once a backup was restored: the one in use counts.
+			if v.GetAppId() == a.ID && v.GetName() == appDockerVolume(a, v.GetPath()) {
 				out[v.GetPath()] = v.GetSizeBytes()
 			}
 		}

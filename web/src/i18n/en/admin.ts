@@ -200,7 +200,7 @@ export default {
   "Tester": "Test",
   "Le dépôt répond : les sauvegardes peuvent y aller.": "The repository responds: backups can go there.",
   "Ce qui est sauvegardé": "What is backed up",
-  "Les volumes nommés des projets, volume par volume, depuis la page du projet (onglet Volumes et sauvegardes) : tous les jours ou toutes les heures, en gardant les N dernières. Un volume utilisé par un service marqué": "Projects’ named volumes, volume by volume, from the project page (Volumes and backups tab): daily or hourly, keeping the last N. A volume used by a service marked",
+  "Les volumes des projets et des apps, volume par volume, depuis leur page (onglet Volumes et sauvegardes) : tous les jours ou toutes les heures, en gardant les N dernières. Le volume d’une app postgres (image officielle) ou d’un service marqué": "The volumes of projects and apps, volume by volume, from their page (Volumes and backups tab): daily or hourly, keeping the last N. The volume of a postgres app (official image) or of a service marked",
   "est sauvegardé avec pg_dump, une copie cohérente de la base. Une restauration va toujours dans un volume neuf.": "is backed up with pg_dump, a consistent copy of the database. A restore always goes into a new volume.",
   "Enregistré. L’adresse a changé : mettez à jour la redirection de votre application Discord (ci-dessous) et ouvrez désormais Forgeyard depuis la nouvelle adresse.": "Saved. The address changed: update the redirect of your Discord application (below) and open Forgeyard from the new address from now on.",
   "Icône": "Icon",

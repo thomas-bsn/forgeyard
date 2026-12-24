@@ -2,8 +2,7 @@ package agent
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,22 +19,12 @@ import (
 
 const labelVolumePath = "forgeyard.volume.path"
 
-// volumeName is the Docker volume of an app's path: readable, and unique per path.
-func volumeName(appID int64, path string) string {
-	var slug strings.Builder
-	for _, r := range strings.ToLower(strings.Trim(path, "/")) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			slug.WriteRune(r)
-		} else if s := slug.String(); s != "" && !strings.HasSuffix(s, "-") {
-			slug.WriteByte('-')
-		}
+// mountedVolume is the Docker volume mounted at an app's path: own, unless a restored one took its place.
+func mountedVolume(app *agentpb.AppSpec, path, own string) string {
+	if v := app.GetVolumeOverrides()[path]; v != "" {
+		return v
 	}
-	s := strings.Trim(slug.String(), "-")
-	if len(s) > 40 {
-		s = s[:40]
-	}
-	sum := sha256.Sum256([]byte(path))
-	return "forgeyard-app-" + strconv.FormatInt(appID, 10) + "-" + s + "-" + hex.EncodeToString(sum[:3])
+	return own
 }
 
 // volumeMounts mounts an app's volumes, labeled with the app so they can be found and deleted with it.
@@ -44,7 +33,7 @@ func volumeMounts(app *agentpb.AppSpec) []map[string]any {
 	var out []map[string]any
 	for _, p := range app.GetVolumes() {
 		out = append(out, map[string]any{
-			"Type": "volume", "Source": volumeName(app.GetId(), p), "Target": p,
+			"Type": "volume", "Source": mountedVolume(app, p, docker.AppVolume(app.GetId(), p)), "Target": p,
 			"VolumeOptions": map[string]any{"Labels": map[string]string{labelApp: id, labelVolumePath: p}},
 		})
 	}
@@ -63,16 +52,15 @@ func dropAppData(ctx context.Context, dc *docker.Client, appID int64) error {
 	if err != nil {
 		return err
 	}
-	names := []string{sandboxVolume(id)} // created before volumes were labeled
+	names := []string{docker.SandboxVolume(appID)} // created before volumes were labeled
 	for _, v := range vols {
 		names = append(names, v.Name)
 	}
+	var errs []error
 	for _, n := range names {
-		if err := dc.RemoveVolume(ctx, n); err != nil {
-			return err
-		}
+		errs = append(errs, dc.RemoveVolume(ctx, n)) // one in use, by a backup, must not keep the others
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // volumeSizes measures the apps' volumes at most once a minute: Docker walks their files to do it.

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type React
 import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
 import { AppLogo, AreaChart, CopyField, formatBytes, LOGO_COLORS, Modal, OwnerChip, since, Switch, upFor, useRedeploy } from './ui'
 import { ImageCropper } from './Cropper'
-import { ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
+import { AppVolumes, ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
 import { AppNetworkTab } from './Network'
 import Access, { RoleBadge } from './Access'
 import { formatDateTime, formatNumber, formatTime, lang, t } from './i18n'
@@ -1234,7 +1234,7 @@ function AppFormModal({
   )
 }
 
-type DetailTab = 'observability' | 'logs' | 'terminal' | 'network' | 'events' | 'access'
+type DetailTab = 'observability' | 'logs' | 'terminal' | 'network' | 'volumes' | 'events' | 'access'
 
 function BindChangeModal({ app, admin, superadmin, onClose, onSubmitted, onRevoked }: { app: App; admin: boolean; superadmin: boolean; onClose: () => void; onSubmitted: (id: number) => void; onRevoked: () => void }) {
   const [nodes, setNodes] = useState<BindNode[]>([])
@@ -1680,7 +1680,7 @@ function AppDetail({
       </aside>
 
       <main className="detail-main">
-        <DetailTabs tab={tab} onTab={setTab} label={t('Vues de l’app')} withTerminal={isOwner} withNetwork withAccess />
+        <DetailTabs tab={tab} onTab={setTab} label={t('Vues de l’app')} withTerminal={isOwner} withNetwork withVolumes={!app.stackId && app.volumes.length > 0} withAccess />
         {tab === 'observability' && (
           <Observability
             m={{
@@ -1708,6 +1708,7 @@ function AppDetail({
             <div className="empty-state">{t('L’app doit être en ligne pour ouvrir un terminal.')}</div>
           ))}
         {tab === 'network' && <AppNetworkTab app={app} onChange={onChange} />}
+        {tab === 'volumes' && <AppVolumes app={app} onChange={onChange} />}
         {tab === 'events' && <Events eventsKey={`app-${app.id}`} load={() => api.appEvents(app.id)} />}
         {tab === 'access' && <Access kind="apps" id={app.id} name={app.name} owner={isOwner} onTransferred={() => go('apps')} />}
       </main>
@@ -2058,6 +2059,7 @@ function DetailTabs({
   label,
   withTerminal,
   withNetwork,
+  withVolumes,
   withAccess,
 }: {
   tab: DetailTab
@@ -2065,6 +2067,7 @@ function DetailTabs({
   label: string
   withTerminal?: boolean
   withNetwork?: boolean
+  withVolumes?: boolean
   withAccess?: boolean
 }) {
   return (
@@ -2075,6 +2078,7 @@ function DetailTabs({
           ['logs', t('Logs')],
           ...(withTerminal ? ([['terminal', t('Terminal')]] as const) : []),
           ...(withNetwork ? ([['network', t('Réseau')]] as const) : []),
+          ...(withVolumes ? ([['volumes', t('Volumes et sauvegardes')]] as const) : []),
           ['events', t('Événements')],
           ...(withAccess ? ([['access', t('Accès')]] as const) : []),
         ] as const

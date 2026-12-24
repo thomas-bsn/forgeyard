@@ -334,12 +334,16 @@ export type BackupPolicy = {
   restores: BackupRestore[]
 }
 
+/** Whose volumes are backed up: a project, or an app outside projects. */
+export type BackupOwner = { kind: 'apps' | 'stacks'; id: number }
+
 export type StackVolume = {
-  name: string
+  name: string // in the compose file, or its path in the app's container
+  key?: string // names it in the backup routes when its name cannot
   docker: string
   sizeBytes: number
   services: string[]
-  postgres?: string // the postgres service using it: saved with pg_dump
+  postgres?: string // the postgres service or app using it: saved with pg_dump
   restored?: boolean
   backup?: BackupPolicy
 }
@@ -562,6 +566,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+const backupPath = (of: BackupOwner, volume: string) => `/api/${of.kind}/${of.id}/backups/${encodeURIComponent(volume)}`
+
 export const api = {
   instance: () => request<Instance>('GET', '/api/instance'),
   me: () => request<User>('GET', '/api/auth/me'),
@@ -714,15 +720,14 @@ export const api = {
     request<Stack>('PUT', `/api/stacks/${id}/services/${encodeURIComponent(service)}/memory`, { memoryMb }),
   stackAction: (id: number, action: 'start' | 'stop' | 'redeploy') => request<Stack>('POST', `/api/stacks/${id}/${action}`, {}),
   deleteStack: (id: number, volumes: boolean) => request<void>('DELETE', `/api/stacks/${id}${volumes ? '?volumes=1' : ''}`, {}),
-  saveBackupPolicy: (id: number, volume: string, body: { schedule: BackupPolicy['schedule']; hour: number; keep: number; enabled: boolean }) =>
-    request<BackupPolicy>('PUT', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}`, body),
-  deleteBackupPolicy: (id: number, volume: string) => request<void>('DELETE', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}`, {}),
-  runBackup: (id: number, volume: string) => request<void>('POST', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/run`, {}),
-  snapshots: (id: number, volume: string) => request<Snapshot[]>('GET', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/snapshots`),
-  restoreBackup: (id: number, volume: string, snapshot: string) =>
-    request<BackupRestore>('POST', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/restore`, { snapshot }),
-  useRestore: (id: number, volume: string, restore: number) =>
-    request<Stack>('POST', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/restores/${restore}/use`, { confirm: true }),
+  appVolumes: (id: number) => request<StackVolume[]>('GET', `/api/apps/${id}/backups`),
+  saveBackupPolicy: (of: BackupOwner, volume: string, body: { schedule: BackupPolicy['schedule']; hour: number; keep: number; enabled: boolean }) =>
+    request<BackupPolicy>('PUT', backupPath(of, volume), body),
+  deleteBackupPolicy: (of: BackupOwner, volume: string) => request<void>('DELETE', backupPath(of, volume), {}),
+  runBackup: (of: BackupOwner, volume: string) => request<void>('POST', `${backupPath(of, volume)}/run`, {}),
+  snapshots: (of: BackupOwner, volume: string) => request<Snapshot[]>('GET', `${backupPath(of, volume)}/snapshots`),
+  restoreBackup: (of: BackupOwner, volume: string, snapshot: string) => request<BackupRestore>('POST', `${backupPath(of, volume)}/restore`, { snapshot }),
+  useRestore: (of: BackupOwner, volume: string, restore: number) => request<Stack | App>('POST', `${backupPath(of, volume)}/restores/${restore}/use`, { confirm: true }),
   backupSettings: () => request<BackupSettings>('GET', '/api/admin/settings/backups'),
   saveBackupSettings: (body: { endpoint: string; bucket: string; prefix: string; region: string; accessKey: string; secretKey: string; password: string }) =>
     request<BackupSettings>('PUT', '/api/admin/settings/backups', body),

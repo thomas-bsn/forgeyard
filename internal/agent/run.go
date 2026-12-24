@@ -94,7 +94,7 @@ func session(ctx context.Context, client agentpb.AgentServiceClient, dc *docker.
 	// A failed Send only says io.EOF; the reason (e.g. PermissionDenied for a removed node) comes from
 	// Recv, so the error is always read there.
 	_ = stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_Hello{
-		Hello: &agentpb.Hello{BindMounts: true, AgentVersion: version.Commit, SelfUpdate: canSelfUpdate(ctx, dc), Info: nodeInfo(ctx, dc, logger)},
+		Hello: &agentpb.Hello{BindMounts: true, AppBackups: true, AgentVersion: version.Commit, SelfUpdate: canSelfUpdate(ctx, dc), Info: nodeInfo(ctx, dc, logger)},
 	}})
 	msg, err := stream.Recv()
 	if err != nil {

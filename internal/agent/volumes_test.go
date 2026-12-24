@@ -12,12 +12,42 @@ import (
 )
 
 func TestVolumeName(t *testing.T) {
-	a, b := volumeName(7, "/var/lib/postgresql/data"), volumeName(7, "/var/lib/postgresql-data")
+	a, b := docker.AppVolume(7, "/var/lib/postgresql/data"), docker.AppVolume(7, "/var/lib/postgresql-data")
 	if !strings.HasPrefix(a, "forgeyard-app-7-var-lib-postgresql-data-") || a == b {
 		t.Fatalf("names: %s %s", a, b)
 	}
-	if volumeName(7, "/data") != volumeName(7, "/data") {
+	if docker.AppVolume(7, "/data") != docker.AppVolume(7, "/data") {
 		t.Fatal("not stable")
+	}
+}
+
+// The hash decides whether a container is recreated: upgrading the agent must not restart every app, and
+// putting a restored volume in place must restart its app.
+func TestVolumeOverridesChangeTheContainer(t *testing.T) {
+	app := &agentpb.AppSpec{Id: 7, Name: "db", Image: "nginx", Port: 80, Volumes: []string{"/data", "/other"}, MemoryBytes: 512 << 20, Generation: 1}
+	const before = "dc0ddf3e3816bb44" // computed by the agent before volume_overrides existed
+	if got := appHash(app, "traefik"); got != before {
+		t.Fatalf("hash of an app without restored volume: %s, want %s", got, before)
+	}
+	own := volumeMounts(app)[1]["Source"]
+	app.VolumeOverrides = map[string]string{"/data": "restored"}
+	if appHash(app, "traefik") == before {
+		t.Fatal("a restored volume put in place does not recreate the container")
+	}
+	if m := volumeMounts(app); m[0]["Source"] != "restored" || m[0]["Target"] != "/data" || m[1]["Source"] != own {
+		t.Fatalf("mounts: %v", m)
+	}
+
+	box := &agentpb.AppSpec{Id: 8, Name: "box", Image: "debian", Sandbox: true}
+	root := func() any {
+		return appContainerConfig(box, "h", "traefik")["HostConfig"].(map[string]any)["Mounts"].([]map[string]any)[0]["Source"]
+	}
+	if got := root(); got != "forgeyard-sandbox-8" {
+		t.Fatalf("sandbox volume: %v", got)
+	}
+	box.VolumeOverrides = map[string]string{"/root": "restored-root"}
+	if got := root(); got != "restored-root" {
+		t.Fatalf("restored sandbox volume: %v", got)
 	}
 }
 
@@ -63,8 +93,23 @@ func TestVolumesAgainstDocker(t *testing.T) {
 	if err != nil || len(vols) != 1 || vols[0].Labels[labelVolumePath] != "/data" {
 		t.Fatalf("volumes: %+v %v", vols, err)
 	}
+	// Deleting the app deletes the volume in use, the one it replaced, and nothing of another app.
+	const restored, other = "forgeyard-app-990001-data-restored", "forgeyard-app-990002-data-test"
+	defer dc.RemoveVolume(context.Background(), other)
+	for name, id := range map[string]string{restored: "990001", other: "990002"} {
+		if err := dc.CreateVolume(ctx, name, map[string]string{labelApp: id, labelVolumePath: "/data"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.VolumeOverrides = map[string]string{"/data": restored}
+	if got := run("cat /data/file || echo empty"); !strings.HasSuffix(got, "empty") {
+		t.Fatalf("the restored volume is not the one mounted: %q", got)
+	}
 	if err := dropAppData(ctx, dc, appID); err != nil {
 		t.Fatal(err)
+	}
+	if vols, err := dc.ListVolumes(ctx, "name", other); err != nil || len(vols) != 1 {
+		t.Fatalf("another app's volume: %+v %v", vols, err)
 	}
 	if vols, _ := dc.ListVolumes(ctx, "label", labelApp+"=990001"); len(vols) != 0 {
 		t.Fatalf("left after the app: %+v", vols)

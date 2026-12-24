@@ -10,20 +10,24 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/thomas-bsn/forgeyard/internal/agentpb"
 	"github.com/thomas-bsn/forgeyard/internal/compose"
+	"github.com/thomas-bsn/forgeyard/internal/docker"
 	"github.com/thomas-bsn/forgeyard/internal/nodes"
+	"github.com/thomas-bsn/forgeyard/internal/registry"
 	"github.com/thomas-bsn/forgeyard/internal/store/db"
 )
 
-// Backups save the named volumes of stacks, on a schedule, to a restic repository on an S3-compatible
-// storage the admins set up once: off the node, encrypted, deduplicated. The node's agent runs restic in
-// a short-lived container; a volume of a postgres service is saved with pg_dump instead of its files. A
+// Backups save the named volumes of stacks and the volumes of the other apps, on a schedule, to a restic
+// repository on an S3-compatible storage the admins set up once: off the node, encrypted, deduplicated. The
+// node's agent runs restic in a short-lived container; postgres is saved with pg_dump instead of its files. A
 // restore always goes to a new volume, which may then take the place of the old one.
 
 const (
@@ -236,7 +240,7 @@ type backupRestoreResponse struct {
 	Status    string `json:"status"` // running, ok, error
 	Error     string `json:"error,omitempty"`
 	CreatedAt int64  `json:"createdAt"`
-	InUse     bool   `json:"inUse"` // the stack uses it in place of the volume
+	InUse     bool   `json:"inUse"` // used in place of the volume
 }
 
 func (s *Server) toBackupPolicy(p db.BackupPolicy) backupPolicyResponse {
@@ -247,14 +251,18 @@ func (s *Server) toBackupPolicy(p db.BackupPolicy) backupPolicyResponse {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	inUse := map[string]bool{}
-	if st, err := s.store.GetStack(ctx, p.StackID); err == nil {
-		inUse[stackOverrides(st)[p.Volume]] = true
+	owner, err := s.backupOwner(ctx, p)
+	if err != nil {
+		return out
 	}
+	inUse := owner.dockerVolume(p.Volume)
 	if rows, err := s.store.ListBackupRestores(ctx, p.ID); err == nil {
 		for _, r := range rows {
+			if owner.App.ID != 0 && r.NodeID.Int64 != owner.App.NodeID {
+				continue // left on the node the app moved from
+			}
 			out.Restores = append(out.Restores, backupRestoreResponse{ID: r.ID, Snapshot: r.Snapshot, Volume: r.Volume, Status: r.Status,
-				Error: r.Error, CreatedAt: r.CreatedAt, InUse: inUse[r.Volume]})
+				Error: r.Error, CreatedAt: r.CreatedAt, InUse: r.Volume == inUse})
 		}
 	}
 	return out
@@ -326,20 +334,150 @@ func (s *Server) Backups(ctx context.Context) {
 	}
 }
 
-// backupTarget is what a policy saves: the stack's volume, and its postgres service when it has one.
+// backupOwner is whose volumes are saved: a stack, or an app outside stacks. The other one is zero.
+type backupOwner struct {
+	Stack db.Stack
+	App   db.App
+}
+
+func (s *Server) backupOwner(ctx context.Context, p db.BackupPolicy) (o backupOwner, err error) {
+	if p.AppID.Valid {
+		o.App, err = s.store.GetApp(ctx, p.AppID.Int64)
+	} else {
+		o.Stack, err = s.store.GetStack(ctx, p.StackID.Int64)
+	}
+	return o, err
+}
+
+func (o backupOwner) name() string { return o.Stack.Name + o.App.Name }
+
+func (o backupOwner) nodeID() int64 { return o.Stack.NodeID + o.App.NodeID }
+
+// link is its page in the UI.
+func (o backupOwner) link() string {
+	if o.App.ID != 0 {
+		return "#/apps/" + strconv.FormatInt(o.App.ID, 10)
+	}
+	return "#/projects/" + strconv.FormatInt(o.Stack.ID, 10)
+}
+
+func (o backupOwner) offline() string {
+	if o.App.ID != 0 {
+		return "le node de l'app est hors ligne"
+	}
+	return "le node du projet est hors ligne"
+}
+
+// tag marks a volume's snapshots: they stay its own if the policy is deleted and made again. An app's id
+// may be given to another app after it, so its tag has the app's own random key.
+func (o backupOwner) tag(volume string) string {
+	if o.App.ID != 0 {
+		return "app-" + o.App.BackupKey + "-" + docker.VolumeKey(volume)
+	}
+	return "stack-" + strconv.FormatInt(o.Stack.ID, 10) + "-" + volume
+}
+
+// dockerVolume is the Docker volume in use.
+func (o backupOwner) dockerVolume(volume string) string {
+	if o.App.ID != 0 {
+		return appDockerVolume(o.App, volume)
+	}
+	return stackVolume(o.Stack, volume)
+}
+
+// restoreVolume is a new Docker volume to restore into, with the labels it is measured and deleted by.
+func (o backupOwner) restoreVolume(volume string) (string, map[string]string) {
+	at := "-" + time.Now().Format("20060102-150405")
+	if o.App.ID != 0 {
+		return docker.AppVolume(o.App.ID, volume) + at, map[string]string{"forgeyard.app": strconv.FormatInt(o.App.ID, 10), "forgeyard.volume.path": volume}
+	}
+	id := strconv.FormatInt(o.Stack.ID, 10)
+	return "forgeyard-stack-" + id + "-" + volume + at, map[string]string{"forgeyard.stack": id, "forgeyard.volume.name": volume}
+}
+
+// appOverrides are the restored volumes an app uses, by node then path.
+func appOverrides(a db.App) map[int64]map[string]string {
+	out := map[int64]map[string]string{}
+	json.Unmarshal([]byte(a.VolumeOverrides), &out)
+	return out
+}
+
+// appDockerVolume is the Docker volume of an app's path on its node.
+func appDockerVolume(a db.App, path string) string {
+	if v := appOverrides(a)[a.NodeID][path]; v != "" {
+		return v
+	}
+	if a.Kind == kindSandbox && path == "/root" {
+		return docker.SandboxVolume(a.ID)
+	}
+	return docker.AppVolume(a.ID, path)
+}
+
+// keptPaths are the paths of an app on a volume: a sandbox's /root, and those of its configuration.
+func keptPaths(a db.App) []string {
+	if a.Kind == kindSandbox {
+		return append([]string{"/root"}, appVolumes(a)...)
+	}
+	return appVolumes(a)
+}
+
+var pgDataPath = regexp.MustCompile(`^/var/lib/postgresql(/data|/\d+(/docker)?)?$`)
+
+// holdsPostgres tells whether a volume of an app is the data of the official postgres image, saved with
+// pg_dump.
+func holdsPostgres(a db.App, pgdata, volume string) bool {
+	ref, err := registry.ParseRef(a.Image)
+	if err != nil || a.Kind != kindWeb || ref.Host != "registry-1.docker.io" || ref.Repo != "library/postgres" {
+		return false
+	}
+	if pgdata != "" {
+		return strings.HasPrefix(path.Clean(pgdata)+"/", volume+"/")
+	}
+	return pgDataPath.MatchString(volume)
+}
+
+// postgresJob tells the agent how to dump the database an app runs.
+func postgresJob(a db.App, env map[string]string, dataPath string) *agentpb.Postgres {
+	user := env["POSTGRES_USER"]
+	if user == "" {
+		user = "postgres"
+	}
+	database := env["POSTGRES_DB"]
+	if database == "" {
+		database = user
+	}
+	return &agentpb.Postgres{Container: "forgeyard-app-" + strconv.FormatInt(a.ID, 10), User: user, Database: database,
+		Password: env["POSTGRES_PASSWORD"], Image: a.Image, DataPath: dataPath, Pgdata: env["PGDATA"]}
+}
+
+// backupTarget is what a policy saves: a volume, and its postgres when it holds one's data.
 type backupTarget struct {
-	Stack    db.Stack
-	Docker   string
+	backupOwner
 	Postgres *agentpb.Postgres
-	App      db.App // the service the volume belongs to, for its events
+	Service  db.App // the app or service the volume belongs to, for its events
 }
 
 func (s *Server) backupTarget(ctx context.Context, p db.BackupPolicy) (backupTarget, error) {
-	st, err := s.store.GetStack(ctx, p.StackID)
+	owner, err := s.backupOwner(ctx, p)
 	if err != nil {
 		return backupTarget{}, err
 	}
-	t := backupTarget{Stack: st, Docker: stackVolume(st, p.Volume)}
+	t := backupTarget{backupOwner: owner}
+	if a := owner.App; a.ID != 0 {
+		t.Service = a
+		if !slices.Contains(keptPaths(a), p.Volume) {
+			return t, errors.New("l'app n'a plus de volume " + p.Volume)
+		}
+		env, err := s.openEnv(a.EnvSealed)
+		if err != nil {
+			return t, err
+		}
+		if holdsPostgres(a, env["PGDATA"], p.Volume) {
+			t.Postgres = postgresJob(a, env, p.Volume)
+		}
+		return t, s.checkAppBackups(a.NodeID)
+	}
+	st := owner.Stack
 	apps, err := s.store.ListStackApps(ctx, st.ID)
 	if err != nil {
 		return t, err
@@ -354,8 +492,8 @@ func (s *Server) backupTarget(ctx context.Context, p db.BackupPolicy) (backupTar
 			if m.Volume != p.Volume {
 				continue
 			}
-			if t.App.ID == 0 || svc.Backup == "postgres" {
-				t.App = a
+			if t.Service.ID == 0 || svc.Backup == "postgres" {
+				t.Service = a
 			}
 			if svc.Backup != "postgres" {
 				continue
@@ -364,27 +502,24 @@ func (s *Server) backupTarget(ctx context.Context, p db.BackupPolicy) (backupTar
 			if err != nil {
 				return t, err
 			}
-			user := env["POSTGRES_USER"]
-			if user == "" {
-				user = "postgres"
-			}
-			database := env["POSTGRES_DB"]
-			if database == "" {
-				database = user
-			}
-			t.Postgres = &agentpb.Postgres{Container: "forgeyard-app-" + strconv.FormatInt(a.ID, 10), User: user, Database: database,
-				Password: env["POSTGRES_PASSWORD"], Image: a.Image, DataPath: m.Target, Pgdata: env["PGDATA"]}
+			t.Postgres = postgresJob(a, env, m.Target)
 		}
 	}
-	if t.App.ID == 0 {
+	if t.Service.ID == 0 {
 		return t, errors.New("plus aucun service n'utilise le volume " + p.Volume)
 	}
 	return t, nil
 }
 
-// backupTag marks a volume's snapshots: they stay its own if the policy is deleted and made again.
-func backupTag(p db.BackupPolicy) string {
-	return "stack-" + strconv.FormatInt(p.StackID, 10) + "-" + p.Volume
+const errOldBackupAgent = "l'agent de ce node doit être mis à jour pour les sauvegardes des apps"
+
+// checkAppBackups refuses the node of an app whose agent is too old: it would mount the app's previous data
+// in place of a restored volume, and save a missing volume as an empty one.
+func (s *Server) checkAppBackups(nodeID int64) error {
+	if live, online := s.nodes.Live(nodeID); online && !live.AppBackups {
+		return errors.New(errOldBackupAgent)
+	}
+	return nil
 }
 
 // runBackup saves a policy's volume now, and records how it went. A failure is an event of the service
@@ -406,17 +541,17 @@ func (s *Server) runBackup(ctx context.Context, p db.BackupPolicy) {
 	}
 	t, _ := s.backupTarget(ctx, p)
 	if err != nil {
-		s.logger.Warn("backup failed", "stack", t.Stack.Name, "volume", p.Volume, "err", err)
-		if t.App.ID != 0 {
-			s.appEvent(t.App.ID, eventError, "Sauvegarde du volume "+p.Volume+" en échec : "+msg)
+		s.logger.Warn("backup failed", "of", t.name(), "volume", p.Volume, "err", err)
+		if t.Service.ID != 0 {
+			s.appEvent(t.Service.ID, eventError, "Sauvegarde du volume "+p.Volume+" en échec : "+msg)
 		}
-		s.notifyAdmins("backups", notification{Title: "Sauvegarde en échec : " + t.Stack.Name + " · " + p.Volume, Text: msg,
-			Path: "#/projects/" + strconv.FormatInt(p.StackID, 10), Color: colorError})
+		s.notifyAdmins("backups", notification{Title: "Sauvegarde en échec : " + t.name() + " · " + p.Volume, Text: msg,
+			Path: t.link(), Color: colorError})
 		return
 	}
-	s.logger.Info("backup done", "stack", t.Stack.Name, "volume", p.Volume, "snapshot", snapshot)
-	if t.App.ID != 0 {
-		s.appEvent(t.App.ID, eventSuccess, "Volume "+p.Volume+" sauvegardé ("+snapshot+")")
+	s.logger.Info("backup done", "of", t.name(), "volume", p.Volume, "snapshot", snapshot)
+	if t.Service.ID != 0 {
+		s.appEvent(t.Service.ID, eventSuccess, "Volume "+p.Volume+" sauvegardé ("+snapshot+")")
 	}
 }
 
@@ -433,16 +568,20 @@ func (s *Server) doBackup(ctx context.Context, p db.BackupPolicy) (string, error
 		return "", err
 	}
 	if t.Postgres != nil {
-		if st, ok := s.nodes.AppStatus(t.App.ID); !ok || st.Status.GetState() != "running" {
-			return "", errors.New(t.App.Service + " n'est pas en ligne : pg_dump a besoin de la base qui tourne")
+		if st, ok := s.nodes.AppStatus(t.Service.ID); !ok || st.Status.GetState() != "running" {
+			name := t.Service.Service
+			if name == "" {
+				name = t.Service.Name
+			}
+			return "", errors.New(name + " n'est pas en ligne : pg_dump a besoin de la base qui tourne")
 		}
 	}
 	bctx, cancel := context.WithTimeout(ctx, backupTimeout)
 	defer cancel()
-	res, err := s.nodes.BackupJob(bctx, t.Stack.NodeID, &agentpb.BackupJob{Op: "backup", Restic: b.restic(), Volume: t.Docker,
-		Tag: backupTag(p), Keep: int32(p.Keep), Postgres: t.Postgres})
+	res, err := s.nodes.BackupJob(bctx, t.nodeID(), &agentpb.BackupJob{Op: "backup", Restic: b.restic(), Volume: t.dockerVolume(p.Volume),
+		Tag: t.tag(p.Volume), Keep: int32(p.Keep), Postgres: t.Postgres})
 	if errors.Is(err, nodes.ErrOffline) {
-		return "", errors.New("le node du projet est hors ligne")
+		return "", errors.New(t.offline())
 	}
 	if err != nil {
 		return "", err
@@ -453,30 +592,104 @@ func (s *Server) doBackup(ctx context.Context, p db.BackupPolicy) (string, error
 	return res.GetSnapshot(), nil
 }
 
-// policyFromPath loads the stack of the path and the backup policy of its volume (zero when it has none).
-func (s *Server) policyFromPath(w http.ResponseWriter, r *http.Request, act action) (db.Stack, db.BackupPolicy, bool) {
-	st, ok := s.stackFromPath(w, r, act)
-	if !ok {
-		return st, db.BackupPolicy{}, false
+// policyFromPath loads the stack or app of the path and the backup policy of its volume (zero ID when it has
+// none). The path names an app's volume by its key: some proxies refuse an encoded slash.
+func (s *Server) policyFromPath(w http.ResponseWriter, r *http.Request, act action) (o backupOwner, p db.BackupPolicy, ok bool) {
+	var list []db.BackupPolicy
+	var err error
+	if strings.HasPrefix(r.URL.Path, "/api/apps/") {
+		if o.App, ok = s.standaloneApp(w, r, act); !ok {
+			return o, p, false
+		}
+		paths := keptPaths(o.App)
+		i := slices.IndexFunc(paths, func(v string) bool { return docker.VolumeKey(v) == r.PathValue("volume") })
+		if i < 0 {
+			writeError(w, http.StatusNotFound, "cette app n'a pas ce volume")
+			return o, p, false
+		}
+		p = db.BackupPolicy{AppID: nullInt(o.App.ID), Volume: paths[i]}
+		list, err = s.store.ListAppBackupPolicies(r.Context(), p.AppID)
+	} else {
+		if o.Stack, ok = s.stackFromPath(w, r, act); !ok {
+			return o, p, false
+		}
+		p = db.BackupPolicy{StackID: nullInt(o.Stack.ID), Volume: r.PathValue("volume")}
+		list, err = s.store.ListStackBackupPolicies(r.Context(), p.StackID)
 	}
-	volume := r.PathValue("volume")
-	list, err := s.store.ListStackBackupPolicies(r.Context(), st.ID)
 	if err != nil {
 		s.internalError(w, r, err)
-		return st, db.BackupPolicy{}, false
+		return o, p, false
 	}
-	for _, p := range list {
-		if p.Volume == volume {
-			return st, p, true
+	for _, have := range list {
+		if have.Volume == p.Volume {
+			return o, have, true
 		}
 	}
-	return st, db.BackupPolicy{StackID: st.ID, Volume: volume}, true
+	return o, p, true
+}
+
+// standaloneApp loads the app of the path, unless a project runs it: its volumes are the project's.
+func (s *Server) standaloneApp(w http.ResponseWriter, r *http.Request, act action) (db.App, bool) {
+	a, ok := s.appFromPath(w, r, act)
+	if ok && a.StackID != 0 {
+		writeError(w, http.StatusConflict, "ce service appartient à un projet : ses volumes se sauvegardent depuis la page du projet")
+		return a, false
+	}
+	return a, ok
+}
+
+// handleAppVolumes lists an app's volumes and their backups.
+func (s *Server) handleAppVolumes(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.standaloneApp(w, r, actView)
+	if !ok {
+		return
+	}
+	policies, err := s.store.ListAppBackupPolicies(r.Context(), nullInt(a.ID))
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	env, err := s.openEnv(a.EnvSealed)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	sizes := s.appVolumeSizes(a)
+	out := []stackVolumeInfo{}
+	for _, v := range keptPaths(a) {
+		info := stackVolumeInfo{Name: v, Key: docker.VolumeKey(v), Docker: appDockerVolume(a, v), SizeBytes: sizeOr(sizes, v),
+			Services: []string{a.Name}, Restored: appOverrides(a)[a.NodeID][v] != ""}
+		if holdsPostgres(a, env["PGDATA"], v) {
+			info.Postgres = a.Name
+		}
+		for _, p := range policies {
+			if p.Volume == v {
+				b := s.toBackupPolicy(p)
+				info.Backup = &b
+			}
+		}
+		out = append(out, info)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// stopRemovedBackups turns off the policies of the volumes an app no longer has: they would fail every time.
+func (s *Server) stopRemovedBackups(ctx context.Context, a db.App) {
+	policies, err := s.store.ListAppBackupPolicies(ctx, nullInt(a.ID))
+	for _, p := range policies {
+		if !slices.Contains(keptPaths(a), p.Volume) {
+			err = errors.Join(err, s.store.DisableBackupPolicy(ctx, p.ID))
+		}
+	}
+	if err != nil {
+		s.logger.Warn("turning off the backups of removed volumes failed", "app", a.Name, "err", err)
+	}
 }
 
 // handlePutBackupPolicy sets a volume's backup schedule.
 func (s *Server) handlePutBackupPolicy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	st, p, ok := s.policyFromPath(w, r, actBackupConfig)
+	o, p, ok := s.policyFromPath(w, r, actBackupConfig)
 	if !ok {
 		return
 	}
@@ -489,7 +702,7 @@ func (s *Server) handlePutBackupPolicy(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if !s.stackUsesVolume(ctx, st, p.Volume) {
+	if p.StackID.Valid && !s.stackUsesVolume(ctx, o.Stack, p.Volume) {
 		writeError(w, http.StatusNotFound, "aucun service du projet n'utilise ce volume")
 		return
 	}
@@ -513,13 +726,13 @@ func (s *Server) handlePutBackupPolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "un admin doit d'abord configurer le stockage des sauvegardes (Réglages › Sauvegardes)")
 		return
 	}
-	p, err = s.store.UpsertBackupPolicy(ctx, db.UpsertBackupPolicyParams{StackID: st.ID, Volume: p.Volume, Schedule: in.Schedule, Hour: in.Hour,
+	p, err = s.store.UpsertBackupPolicy(ctx, db.UpsertBackupPolicyParams{StackID: p.StackID, AppID: p.AppID, Volume: p.Volume, Schedule: in.Schedule, Hour: in.Hour,
 		Keep: in.Keep, Enabled: boolInt(in.Enabled), CreatedAt: time.Now().Unix()})
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	s.logger.Info("backup policy set", "stack", st.Name, "volume", p.Volume, "schedule", p.Schedule, "keep", p.Keep, "by", currentUser(r).DisplayName)
+	s.logger.Info("backup policy set", "of", o.name(), "volume", p.Volume, "schedule", p.Schedule, "keep", p.Keep, "by", currentUser(r).DisplayName)
 	writeJSON(w, http.StatusOK, s.toBackupPolicy(p))
 }
 
@@ -578,7 +791,7 @@ func (s *Server) handleRunBackup(w http.ResponseWriter, r *http.Request) {
 // handleListSnapshots lists a volume's snapshots, newest first.
 func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	st, p, ok := s.policyFromPath(w, r, actView)
+	o, p, ok := s.policyFromPath(w, r, actView)
 	if !ok {
 		return
 	}
@@ -593,9 +806,9 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 	tctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	res, err := s.nodes.BackupJob(tctx, st.NodeID, &agentpb.BackupJob{Op: "snapshots", Restic: b.restic(), Tag: backupTag(p)})
+	res, err := s.nodes.BackupJob(tctx, o.nodeID(), &agentpb.BackupJob{Op: "snapshots", Restic: b.restic(), Tag: o.tag(p.Volume)})
 	if errors.Is(err, nodes.ErrOffline) {
-		writeError(w, http.StatusServiceUnavailable, "le node du projet est hors ligne")
+		writeError(w, http.StatusServiceUnavailable, o.offline())
 		return
 	}
 	if err != nil {
@@ -620,11 +833,11 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 
 var snapshotPattern = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 
-// handleRestoreBackup restores a snapshot into a new volume of the stack's node, in the background. The
+// handleRestoreBackup restores a snapshot into a new volume of the node, in the background. The
 // volume in use is left as it is.
 func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	st, p, ok := s.policyFromPath(w, r, actRestore)
+	_, p, ok := s.policyFromPath(w, r, actRestore)
 	if !ok {
 		return
 	}
@@ -652,8 +865,8 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	volume := "forgeyard-stack-" + strconv.FormatInt(st.ID, 10) + "-" + p.Volume + "-" + time.Now().Format("20060102-150405")
-	rs, err := s.store.CreateBackupRestore(ctx, db.CreateBackupRestoreParams{PolicyID: p.ID, Snapshot: in.Snapshot, Volume: volume, CreatedAt: time.Now().Unix()})
+	volume, labels := t.restoreVolume(p.Volume)
+	rs, err := s.store.CreateBackupRestore(ctx, db.CreateBackupRestoreParams{PolicyID: p.ID, Snapshot: in.Snapshot, Volume: volume, NodeID: nullInt(t.nodeID()), CreatedAt: time.Now().Unix()})
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -664,9 +877,8 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		defer s.backupMu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), backupTimeout)
 		defer cancel()
-		res, err := s.nodes.BackupJob(ctx, st.NodeID, &agentpb.BackupJob{Op: "restore", Restic: b.restic(), Tag: backupTag(p),
-			Postgres: t.Postgres, Snapshot: in.Snapshot, TargetVolume: volume,
-			TargetLabels: map[string]string{"forgeyard.stack": strconv.FormatInt(st.ID, 10), "forgeyard.volume.name": p.Volume}})
+		res, err := s.nodes.BackupJob(ctx, t.nodeID(), &agentpb.BackupJob{Op: "restore", Restic: b.restic(), Tag: t.tag(p.Volume),
+			Postgres: t.Postgres, Snapshot: in.Snapshot, TargetVolume: volume, TargetLabels: labels})
 		status, msg := "ok", ""
 		switch {
 		case err != nil:
@@ -676,19 +888,19 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		}
 		s.store.FinishBackupRestore(ctx, db.FinishBackupRestoreParams{Status: status, Error: msg, ID: rs.ID})
 		if status == "ok" {
-			s.appEvent(t.App.ID, eventSuccess, fmt.Sprintf("Sauvegarde %s du volume %s restaurée dans %s par %s", in.Snapshot[:8], p.Volume, volume, user))
+			s.appEvent(t.Service.ID, eventSuccess, fmt.Sprintf("Sauvegarde %s du volume %s restaurée dans %s par %s", in.Snapshot[:8], p.Volume, volume, user))
 		} else {
-			s.appEvent(t.App.ID, eventError, "Restauration du volume "+p.Volume+" en échec : "+msg)
+			s.appEvent(t.Service.ID, eventError, "Restauration du volume "+p.Volume+" en échec : "+msg)
 		}
 	}()
 	writeJSON(w, http.StatusAccepted, backupRestoreResponse{ID: rs.ID, Snapshot: rs.Snapshot, Volume: rs.Volume, Status: rs.Status, CreatedAt: rs.CreatedAt})
 }
 
-// handleUseRestore puts a restored volume in the place of the stack's volume: its services start again on
-// it. The previous volume stays on the node (deleted with the stack, if asked then).
+// handleUseRestore puts a restored volume in the place of the one in use: the services or the app start
+// again on it. The previous volume stays on the node (deleted with the app, or with the stack if asked then).
 func (s *Server) handleUseRestore(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	st, p, ok := s.policyFromPath(w, r, actRestore)
+	o, p, ok := s.policyFromPath(w, r, actRestore)
 	if !ok {
 		return
 	}
@@ -712,10 +924,19 @@ func (s *Server) handleUseRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "cette restauration n'a pas abouti")
 		return
 	}
+	if !in.Confirm && o.App.ID != 0 {
+		writeError(w, http.StatusConflict, "confirmez : l'app redémarre sur la sauvegarde restaurée")
+		return
+	}
 	if !in.Confirm {
 		writeError(w, http.StatusConflict, "confirmez : les services qui utilisent "+p.Volume+" redémarrent sur la sauvegarde restaurée")
 		return
 	}
+	if o.App.ID != 0 {
+		s.useAppRestore(w, r, o.App, p, rs)
+		return
+	}
+	st := o.Stack
 	overrides := stackOverrides(st)
 	overrides[p.Volume] = rs.Volume
 	if err := s.store.SetStackVolumeOverrides(ctx, db.SetStackVolumeOverridesParams{VolumeOverrides: string(must(json.Marshal(overrides))), UpdatedAt: time.Now().Unix(), ID: st.ID}); err != nil {
@@ -723,7 +944,7 @@ func (s *Server) handleUseRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t, err := s.backupTarget(ctx, p); err == nil {
-		s.appEvent(t.App.ID, eventWarning, "Le volume "+p.Volume+" est maintenant "+rs.Volume+" (restauré par "+currentUser(r).DisplayName+")")
+		s.appEvent(t.Service.ID, eventWarning, "Le volume "+p.Volume+" est maintenant "+rs.Volume+" (restauré par "+currentUser(r).DisplayName+")")
 	}
 	s.logger.Info("restored volume put in place", "stack", st.Name, "volume", p.Volume, "docker", rs.Volume, "by", currentUser(r).DisplayName)
 	s.push(ctx, st.NodeID)
@@ -733,4 +954,42 @@ func (s *Server) handleUseRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeStack(w, r, http.StatusOK, st)
+}
+
+// useAppRestore is handleUseRestore for an app outside stacks: only on the node the volume is on.
+func (s *Server) useAppRestore(w http.ResponseWriter, r *http.Request, a db.App, p db.BackupPolicy, rs db.BackupRestore) {
+	ctx := r.Context()
+	if rs.NodeID.Int64 != a.NodeID {
+		writeError(w, http.StatusConflict, "ce volume est resté sur l'ancien node de l'app : restaurez la sauvegarde sur le nouveau")
+		return
+	}
+	if _, online := s.nodes.Live(a.NodeID); !online {
+		writeError(w, http.StatusServiceUnavailable, "le node de l'app est hors ligne")
+		return
+	}
+	if err := s.checkAppBackups(a.NodeID); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	err := s.store.InTx(ctx, func(q *db.Queries) error {
+		current, err := q.GetApp(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		overrides := appOverrides(current)
+		if overrides[a.NodeID] == nil {
+			overrides[a.NodeID] = map[string]string{}
+		}
+		overrides[a.NodeID][p.Volume] = rs.Volume
+		a, err = q.SetAppVolumeOverrides(ctx, db.SetAppVolumeOverridesParams{VolumeOverrides: string(must(json.Marshal(overrides))), UpdatedAt: time.Now().Unix(), ID: a.ID})
+		return err
+	})
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	s.appEventBy(a.ID, currentUser(r).ID, eventWarning, "Le volume "+p.Volume+" est maintenant "+rs.Volume+" (restauré par "+currentUser(r).DisplayName+")")
+	s.logger.Info("restored volume put in place", "app", a.Name, "volume", p.Volume, "docker", rs.Volume, "by", currentUser(r).DisplayName)
+	s.push(ctx, a.NodeID)
+	s.writeApp(w, r, http.StatusOK, a, false)
 }

@@ -50,7 +50,7 @@
 - [x] Volumes : dossiers gardés entre les redéploiements, proposés d'après l'image, supprimés avec l'app
 - [ ] Copie des volumes lors d'un changement de node
 - [x] Sauvegardes des volumes des projets vers un stockage S3 (restic, `pg_dump` pour postgres), planning, rétention, restauration dans un volume neuf ([sauvegardes](apps/backups.md))
-- [ ] Sauvegardes des volumes des apps seules
+- [x] Sauvegardes des volumes des apps seules, `/root` des sandbox compris ([sauvegardes](apps/backups.md))
 - [x] Réseau : chemin d'une requête vérifié (page d'une app), topologie et tableau de l'infrastructure (Nodes)
 - [ ] Trafic observé (métriques de Traefik) sur la topologie
 - [x] SFTP / scp par la passerelle SSH, dans toutes les images ([apps](apps/README.md#sftp-et-scp))

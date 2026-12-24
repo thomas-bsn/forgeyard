@@ -92,7 +92,7 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 	// A volume with a file.
 	must(dc.CreateVolume(ctx, files, nil))
 	res, err := dc.Run(ctx, "fy-test-writer", map[string]any{
-		"Image": pgImage, "Cmd": []string{"sh", "-c", "echo kept > /data/note.txt"},
+		"Image": pgImage, "Cmd": []string{"sh", "-c", "echo kept > /data/note.txt && chown 472:472 /data && chmod 750 /data"},
 		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "volume", "Source": files, "Target": "/data"}}},
 	}, nil)
 	if err != nil || res.ExitCode != 0 {
@@ -134,6 +134,12 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 		t.Fatalf("files backup: %s\n%s", r.GetError(), r.GetLog())
 	}
 
+	// A missing volume is an error, not an empty snapshot in a volume Docker creates.
+	if r := job("it-missing", "backup", func(j *agentpb.BackupJob) { j.Tag, j.Volume = "policy-3", "fy-test-missing" }); r.GetError() == "" {
+		dc.RemoveVolume(ctx, "fy-test-missing")
+		t.Fatal("a missing volume was backed up")
+	}
+
 	// The database comes back in a new volume, which a postgres starts on.
 	r = job("it-restore", "restore", func(j *agentpb.BackupJob) {
 		j.Tag, j.Postgres, j.Snapshot, j.TargetVolume = "policy-1", pgSpec, snaps.GetSnapshots()[0].GetId(), restored
@@ -170,10 +176,11 @@ func TestBackupRestoreWithMinIO(t *testing.T) {
 		t.Fatalf("files restore: %s\n%s", r.GetError(), r.GetLog())
 	}
 	res, err = dc.Run(ctx, "fy-test-reader", map[string]any{
-		"Image": pgImage, "Cmd": []string{"cat", "/data/note.txt"},
+		"Image": pgImage, "Cmd": []string{"sh", "-c", "cat /data/note.txt && stat -c '%u:%g %a' /data"},
 		"HostConfig": map[string]any{"Mounts": []map[string]any{{"Type": "volume", "Source": filesOut, "Target": "/data"}}},
 	}, nil)
-	if err != nil || strings.TrimSpace(res.Stdout) != "kept" {
+	// The folder itself too: an app that does not run as root must be able to write in it.
+	if err != nil || strings.TrimSpace(res.Stdout) != "kept\n472:472 750" {
 		t.Fatalf("restored file: %v %+v", err, res)
 	}
 }

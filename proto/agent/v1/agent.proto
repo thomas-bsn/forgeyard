@@ -241,6 +241,7 @@ message Hello {
   // self_update: the agent runs in a container it can replace (not one Docker Compose manages).
   bool self_update = 3;
   bool bind_mounts = 4; // agent enforces approved bind mounts and validates host paths
+  bool app_backups = 22; // agent mounts volume_overrides, and does not back up a missing volume as an empty one
 }
 
 message NodeInfo {
@@ -328,6 +329,9 @@ message AppSpec {
   repeated BindMount bind_mounts = 17;
   bool bind_authorized = 18;
   repeated string protected_host_paths = 19;
+  // volume_overrides: path → the Docker volume mounted there instead of the app's own, after a restored one
+  // took its place.
+  map<string, string> volume_overrides = 22;
 }
 
 message GpuRequest {

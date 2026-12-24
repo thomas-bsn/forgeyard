@@ -22,36 +22,38 @@ type AccountRequest struct {
 }
 
 type App struct {
-	ID             int64
-	Name           string
-	OwnerID        int64
-	NodeID         int64
-	Image          string
-	Port           int64
-	EnvSealed      string
-	Running        int64
-	MemoryMb       int64
-	Generation     int64
-	DnsName        string
-	CreatedAt      int64
-	UpdatedAt      int64
-	Public         int64
-	LogoMode       string
-	LogoColor      string
-	LogoUpdatedAt  int64
-	CrashSuspended int64
-	MovingFrom     int64
-	MovedAt        int64
-	Dockerfile     string
-	Kind           string
-	PortSource     string
-	Volumes        string
-	StackID        int64
-	Service        string
-	ServiceSpec    string
-	Gpu            string
-	BindMounts     string
-	BindAuthorized int64
+	ID              int64
+	Name            string
+	OwnerID         int64
+	NodeID          int64
+	Image           string
+	Port            int64
+	EnvSealed       string
+	Running         int64
+	MemoryMb        int64
+	Generation      int64
+	DnsName         string
+	CreatedAt       int64
+	UpdatedAt       int64
+	Public          int64
+	LogoMode        string
+	LogoColor       string
+	LogoUpdatedAt   int64
+	CrashSuspended  int64
+	MovingFrom      int64
+	MovedAt         int64
+	Dockerfile      string
+	Kind            string
+	PortSource      string
+	Volumes         string
+	StackID         int64
+	Service         string
+	ServiceSpec     string
+	Gpu             string
+	BindMounts      string
+	BindAuthorized  int64
+	VolumeOverrides string
+	BackupKey       string
 }
 
 type AppEvent struct {
@@ -77,7 +79,8 @@ type Avatar struct {
 
 type BackupPolicy struct {
 	ID           int64
-	StackID      int64
+	StackID      sql.NullInt64
+	AppID        sql.NullInt64
 	Volume       string
 	Schedule     string
 	Hour         int64
@@ -98,6 +101,7 @@ type BackupRestore struct {
 	Status    string
 	Error     string
 	CreatedAt int64
+	NodeID    sql.NullInt64
 }
 
 type Banner struct {

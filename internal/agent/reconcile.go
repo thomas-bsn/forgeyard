@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -37,11 +38,6 @@ const (
 
 func containerName(appID int64) string {
 	return "forgeyard-app-" + strconv.FormatInt(appID, 10)
-}
-
-// sandboxVolume keeps a sandbox's /root across redeployments; it goes with the app.
-func sandboxVolume(appID string) string {
-	return "forgeyard-sandbox-" + appID
 }
 
 // sandboxIdle keeps a sandbox's container running, and stops at once on docker stop.
@@ -226,6 +222,10 @@ func appHash(app *agentpb.AppSpec, ingressMode string) string {
 		raw, _ := proto.MarshalOptions{Deterministic: true}.Marshal(&agentpb.ValidateBindMounts{Mounts: app.GetBindMounts()})
 		parts = append(parts, string(raw), strconv.FormatBool(app.GetBindAuthorized()))
 	}
+	if o := app.GetVolumeOverrides(); len(o) > 0 {
+		raw, _ := json.Marshal(o) // sorted by key
+		parts = append(parts, "volumes:"+string(raw))
+	}
 	return specHash(parts...)
 }
 
@@ -407,7 +407,7 @@ func appContainer(app *agentpb.AppSpec, hash, ingressMode string) map[string]any
 	if app.GetSandbox() {
 		id := strconv.FormatInt(app.GetId(), 10)
 		labels[labelSandbox] = "true"
-		hostConfig["Mounts"] = append([]map[string]any{{"Type": "volume", "Source": sandboxVolume(id), "Target": "/root",
+		hostConfig["Mounts"] = append([]map[string]any{{"Type": "volume", "Source": mountedVolume(app, "/root", docker.SandboxVolume(app.GetId())), "Target": "/root",
 			"VolumeOptions": map[string]any{"Labels": map[string]string{labelApp: id, labelVolumePath: "/root"}}}}, volumeMounts(app)...)
 		return map[string]any{
 			"Image":            app.GetImage(),
