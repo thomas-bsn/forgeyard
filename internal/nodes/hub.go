@@ -121,6 +121,7 @@ type Live struct {
 	SelfUpdate   bool
 	BindMounts   bool
 	AppBackups   bool
+	Github       bool // it builds apps from GitHub
 	AppUser      bool // it applies the user set on an app
 	// UpdatingSince is when it was asked to update (zero when not), UpdateError why its last update failed.
 	UpdatingSince time.Time
@@ -139,6 +140,7 @@ type session struct {
 	selfUpdate    bool
 	bindMounts    bool
 	appBackups    bool
+	github        bool
 	appUser       bool
 	updatingSince time.Time
 	updateError   string
@@ -171,11 +173,15 @@ type Hub struct {
 	// VersionOnline, if set, is called when an agent first reports a version of an app online. Set it
 	// before serving.
 	VersionOnline func(nodeID, appID int64, v *agentpb.OnlineVersion)
+	// DeployFailed, if set, is called when an agent first reports that the deployment of an app's generation
+	// failed. Set it before serving.
+	DeployFailed func(nodeID int64, st *agentpb.AppStatus)
 	// ExternalChanged, if set, is called when an external container's state changes. Set it before serving.
 	ExternalChanged ExternalChangeFunc
 	// NodeChanged, if set, is called when a node connects or disconnects. Set it before serving.
 	NodeChanged func(nodeID int64, online bool)
 
+	pushMu     sync.Map // by node ID, a *sync.Mutex held while its state is computed and sent
 	mu         sync.Mutex
 	sessions   map[int64]*session
 	statuses   map[int64]AppStatus                    // by app ID
@@ -262,6 +268,10 @@ func (h *Hub) Push(ctx context.Context, nodeID int64) error {
 	if !online || h.Desired == nil {
 		return nil
 	}
+	// In order: computing a state may wait for GitHub, and must not then be sent over a newer one.
+	mu, _ := h.pushMu.LoadOrStore(nodeID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
 	d, err := h.Desired(ctx, nodeID)
 	if err != nil {
 		return err
@@ -375,7 +385,7 @@ func (h *Hub) Live(nodeID int64) (live Live, ok bool) {
 	}
 	return Live{
 		ConnectedAt: s.connectedAt, Metrics: append([]*agentpb.Metrics(nil), s.metrics...),
-		AgentVersion: s.agentVersion, SelfUpdate: s.selfUpdate, BindMounts: s.bindMounts, AppBackups: s.appBackups, AppUser: s.appUser, UpdatingSince: s.updatingSince, UpdateError: s.updateError, UpdateStep: s.updateStep,
+		AgentVersion: s.agentVersion, SelfUpdate: s.selfUpdate, BindMounts: s.bindMounts, AppBackups: s.appBackups, Github: s.github, AppUser: s.appUser, UpdatingSince: s.updatingSince, UpdateError: s.updateError, UpdateStep: s.updateStep,
 		Topology: s.topology,
 	}, true
 }
@@ -551,6 +561,7 @@ func (h *Hub) Connect(stream agentpb.AgentService_ConnectServer) error {
 	h.mu.Lock()
 	sess.agentVersion, sess.selfUpdate, sess.bindMounts = hello.GetAgentVersion(), hello.GetSelfUpdate(), hello.GetBindMounts()
 	sess.appBackups = hello.GetAppBackups()
+	sess.github = hello.GetGithub()
 	sess.appUser = len(metadata.ValueFromIncomingContext(stream.Context(), version.AppUserFeature)) > 0
 	h.mu.Unlock()
 	defer func() {
@@ -738,13 +749,16 @@ func (h *Hub) unregister(nodeID int64, s *session) bool {
 func (h *Hub) setStatuses(nodeID int64, list []*agentpb.AppStatus) {
 	type change struct{ from, to *agentpb.AppStatus }
 	var changes []change
-	var online []*agentpb.AppStatus
+	var online, failed []*agentpb.AppStatus
 	h.mu.Lock()
 	now := time.Now()
 	for _, st := range list {
 		id := st.GetAppId()
 		if prev := h.statuses[id]; st.GetOnline() != nil && (prev.NodeID != nodeID || !proto.Equal(prev.Status.GetOnline(), st.GetOnline())) {
 			online = append(online, st)
+		}
+		if prev := h.statuses[id]; st.GetErrorGeneration() != 0 && (prev.NodeID != nodeID || prev.Status.GetErrorGeneration() != st.GetErrorGeneration()) {
+			failed = append(failed, st)
 		}
 		// A restart by Docker may happen between two reports, leaving the state unchanged: the restart
 		// count tells it.
@@ -766,6 +780,11 @@ func (h *Hub) setStatuses(nodeID int64, list []*agentpb.AppStatus) {
 	if h.VersionOnline != nil {
 		for _, st := range online {
 			h.VersionOnline(nodeID, st.GetAppId(), st.GetOnline())
+		}
+	}
+	if h.DeployFailed != nil {
+		for _, st := range failed {
+			h.DeployFailed(nodeID, st)
 		}
 	}
 }

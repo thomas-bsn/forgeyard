@@ -33,6 +33,7 @@ type oauthState struct {
 	localNode bool         // setup: also enable this machine as a node
 	ingress   setupIngress // setup: how that node receives web traffic
 	returnTo  string       // login: where to go once signed in
+	userID    int64        // GitHub: who started it
 	expires   time.Time
 }
 

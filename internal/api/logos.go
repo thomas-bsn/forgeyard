@@ -236,6 +236,9 @@ func toAppLogo(a db.App) appLogo {
 		image = base
 	}
 	l := appLogo{Mode: a.LogoMode, Color: a.LogoColor, AutoURL: imageLogoURL(image)}
+	if a.Github != "" {
+		l.AutoURL = "" // its image is on no registry, and what it starts from is not known
+	}
 	switch a.LogoMode {
 	case "custom":
 		l.URL = "/api/apps/" + strconv.FormatInt(a.ID, 10) + "/logo?v=" + strconv.FormatInt(a.LogoUpdatedAt, 10)

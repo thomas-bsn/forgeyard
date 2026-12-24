@@ -3,10 +3,10 @@ SELECT * FROM apps WHERE github != '' ORDER BY id;
 
 -- name: SetAppGithub :execrows
 -- Nothing when the app changed since it was read.
-UPDATE apps SET github = ?, image = ? WHERE id = ? AND generation = ? AND running = sqlc.arg(was_running);
+UPDATE apps SET github = sqlc.arg(github), image = sqlc.arg(image) WHERE id = sqlc.arg(id) AND generation = sqlc.arg(generation) AND running = sqlc.arg(was_running);
 
 -- name: SetAppGithubState :execrows
-UPDATE apps SET github_state = sqlc.arg(state) WHERE id = ? AND generation = ? AND github != ''
+UPDATE apps SET github_state = sqlc.arg(state) WHERE id = sqlc.arg(id) AND generation = sqlc.arg(generation) AND github != ''
   AND (github_state != sqlc.arg(state) OR sqlc.arg(state) = 'pending');
 
 -- name: GetGithubUser :one

@@ -147,7 +147,7 @@ func (q *Queries) PutGithubUser(ctx context.Context, arg PutGithubUserParams) er
 }
 
 const setAppGithub = `-- name: SetAppGithub :execrows
-UPDATE apps SET github = ?, image = ? WHERE id = ? AND generation = ? AND running = ?5
+UPDATE apps SET github = ?1, image = ?2 WHERE id = ?3 AND generation = ?4 AND running = ?5
 `
 
 type SetAppGithubParams struct {
@@ -174,8 +174,8 @@ func (q *Queries) SetAppGithub(ctx context.Context, arg SetAppGithubParams) (int
 }
 
 const setAppGithubState = `-- name: SetAppGithubState :execrows
-UPDATE apps SET github_state = ?3 WHERE id = ? AND generation = ? AND github != ''
-  AND (github_state != ?3 OR ?3 = 'pending')
+UPDATE apps SET github_state = ?1 WHERE id = ?2 AND generation = ?3 AND github != ''
+  AND (github_state != ?1 OR ?1 = 'pending')
 `
 
 type SetAppGithubStateParams struct {

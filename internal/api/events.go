@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ func (s *Server) onAppStateChange(appID int64, from, to *agentpb.AppStatus) {
 	}
 	if from.GetState() == to.GetState() {
 		return // only the restart count changed
+	}
+	if slices.Contains([]string{"exited", "finished", "restarting"}, to.GetState()) {
+		s.githubCrashed(appID)
 	}
 	switch to.GetState() {
 	case "running":
