@@ -127,6 +127,16 @@ func sameComposeBindMounts(a, b *compose.Stack) bool {
 	return maps.Equal(mounts(a), mounts(b))
 }
 
+// serviceUser is who a compose file runs one of its services as.
+func serviceUser(st *compose.Stack, service string) string {
+	for _, svc := range st.Services {
+		if svc.Name == service {
+			return svc.User
+		}
+	}
+	return ""
+}
+
 func lastPathPart(image string) string {
 	if i := strings.LastIndex(image, "/"); i >= 0 {
 		return image[i+1:]
@@ -710,7 +720,10 @@ func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
 			if !svc.Public {
 				continue
 			}
-			svc.RunAs, svc.BindAccess = "", nil
+			if len(svc.BindMounts) > 0 {
+				svc.Error = "" // an agent's error may name the host folder
+			}
+			svc.RunAs, svc.BindAccess, svc.BindMounts = "", nil, nil
 			services = append(services, svc)
 			if svc.Kind == kindWeb && svc.URL != "" {
 				url = svc.URL
@@ -1123,6 +1136,20 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 	if !sameComposeBindMounts(oldCompose, parsed) {
 		writeError(w, http.StatusBadRequest, "modifier les bind mounts d'un projet nécessite une nouvelle demande approuvée par le superadmin")
 		return
+	}
+	// The user of a service with host folders decides what it can do there: not for a contributor to change.
+	for _, a := range apps {
+		if len(appBinds(a)) == 0 || serviceUser(oldCompose, a.Service) == serviceUser(parsed, a.Service) {
+			continue
+		}
+		if ok, err := s.can(ctx, currentUser(r), stackResource(st), actGrantHost); err != nil {
+			s.internalError(w, r, err)
+			return
+		} else if !ok {
+			writeError(w, http.StatusForbidden, errRole)
+			return
+		}
+		break
 	}
 	var existing []stackApp
 	own := map[string]bool{}
