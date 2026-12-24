@@ -51,18 +51,18 @@ DELETE FROM stacks WHERE id = ?;
 SELECT * FROM apps WHERE stack_id = ? ORDER BY id;
 
 -- name: CreateStackApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, port, env_sealed, memory_mb, stack_id, service, service_spec, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO apps (name, owner_id, node_id, kind, image, port, env_sealed, memory_mb, cpu_millis, stack_id, service, service_spec, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateStackApp :one
-UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, service_spec = ?, running = 1,
+UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, cpu_millis = ?, service_spec = ?, running = 1,
     generation = generation + 1, updated_at = ?
 WHERE id = ?
 RETURNING *;
 
 -- name: UpdateStackAppPreserveRunning :exec
-UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, service_spec = ?, generation = generation + 1, updated_at = ?
+UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, cpu_millis = ?, service_spec = ?, generation = generation + 1, updated_at = ?
 WHERE id = ?;
 
 -- name: SetStackRunning :exec

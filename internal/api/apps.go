@@ -52,7 +52,9 @@ type appInput struct {
 	// KeepEnv names the variables of the app left as they are: their values are never sent back to the form.
 	KeepEnv  []string `json:"keepEnv"`
 	MemoryMB int      `json:"memoryMb"`
-	NodeID   int64    `json:"nodeId"` // at creation: where it runs, 0 for the recommended node
+	// CPUReservation is the CPU kept for it on its node, in cores; 0 for none.
+	CPUReservation float64 `json:"cpuReservation,omitempty"`
+	NodeID         int64   `json:"nodeId"` // at creation: where it runs, 0 for the recommended node
 	// Volumes are the paths of the container kept across redeployments.
 	Volumes []string `json:"volumes"`
 	// GPU: the GPUs of its node the app may use; none without it.
@@ -99,6 +101,9 @@ func (in *appInput) validate(creating bool) string {
 	}
 	if in.MemoryMB < 64 || in.MemoryMB > 16384 {
 		return "mémoire : entre 64 et 16384 Mo"
+	}
+	if _, ok := cpuMillis(in.CPUReservation); !ok {
+		return "CPU réservé : entre 0.01 et 256 cœurs, ou rien"
 	}
 	if len(in.Volumes) > 10 {
 		return "10 volumes au maximum"
@@ -269,6 +274,7 @@ func (s *Server) desiredState(ctx context.Context, nodeID int64) (*agentpb.Desir
 			MemoryBytes: a.MemoryMb << 20, Generation: a.Generation, Leaving: a.MovingFrom == nodeID,
 			Dockerfile: a.Dockerfile, Sandbox: a.Kind == kindSandbox, Volumes: appVolumes(a), Stack: stacks[a.ID], Gpu: appGpu(a).spec(),
 			VolumeOverrides: overrides,
+			CpuMillis:       a.CpuMillis,
 		})
 	}
 	if node.IsLocal != 0 {
@@ -349,6 +355,7 @@ type nodeChoice struct {
 	FreeMemory  int64  `json:"freeMemoryBytes"`
 	Apps        int64  `json:"apps"`
 	Recommended bool   `json:"recommended"`
+	nodeCapacity
 }
 
 // nodeChoices lists the online nodes, the recommended one first: the one with the most free memory, then
@@ -376,7 +383,11 @@ func (s *Server) nodeChoices(ctx context.Context) ([]nodeChoice, error) {
 		if k := len(live.Metrics); k > 0 {
 			free = max(0, n.MemoryBytes-int64(live.Metrics[k-1].GetMemoryUsedBytes()))
 		}
-		out = append(out, nodeChoice{ID: n.ID, Name: n.Name, Cpus: n.Cpus, MemoryBytes: n.MemoryBytes, FreeMemory: free, Apps: perNode[n.ID]})
+		capacity, err := s.nodeCapacity(ctx, s.store.Queries, n)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, nodeChoice{ID: n.ID, Name: n.Name, Cpus: n.Cpus, MemoryBytes: n.MemoryBytes, FreeMemory: free, Apps: perNode[n.ID], nodeCapacity: capacity})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -469,6 +480,7 @@ type appResponse struct {
 	Image          string      `json:"image"`
 	Port           int64       `json:"port"`
 	MemoryMB       int64       `json:"memoryMb"`
+	CPUReservation float64     `json:"cpuReservation,omitempty"` // in cores
 	Running        bool        `json:"running"`
 	URL            string      `json:"url,omitempty"`
 	State          string      `json:"state"`
@@ -509,7 +521,7 @@ type appResponse struct {
 func (s *Server) toAppResponse(a db.App, ownerName string, ownerSuspended bool, nodeName string, c dnsConfig, node *db.Node, localHost string) appResponse {
 	resp := appResponse{
 		BindMounts: bindAPI(appBinds(a)), BindAuthorized: a.BindAuthorized != 0, ID: a.ID, Name: a.Name, OwnerID: a.OwnerID, OwnerName: ownerName, NodeID: a.NodeID, NodeName: nodeName,
-		Image: a.Image, Port: a.Port, MemoryMB: a.MemoryMb, Running: a.Running != 0, UpdatedAt: a.UpdatedAt, StackID: a.StackID, Service: a.Service,
+		Image: a.Image, Port: a.Port, MemoryMB: a.MemoryMb, CPUReservation: float64(a.CpuMillis) / 1000, Running: a.Running != 0, UpdatedAt: a.UpdatedAt, StackID: a.StackID, Service: a.Service,
 		State: "pending", Suspended: ownerSuspended, Public: a.Public != 0, Logo: toAppLogo(a), CrashSuspended: a.CrashSuspended != 0, MovingFrom: a.MovingFrom,
 	}
 	if host := webHost(c, a); host != "" {
@@ -814,12 +826,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "seul un admin choisit la machine d'une app")
 		return
 	}
-	var node db.Node
-	if in.GPU != nil {
-		node, err = s.pickGpuNode(ctx, in.NodeID, in.GPU)
-	} else {
-		node, err = s.pickNode(ctx, in.NodeID)
-	}
+	candidates, err := s.candidateNodes(ctx, in.NodeID, in.GPU)
 	if writeGpuError(w, err) {
 		return
 	}
@@ -844,11 +851,24 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		in.Image = builtImage(in.Name, in.Dockerfile)
 	}
 	now := time.Now().Unix()
-	app, err := s.store.CreateApp(ctx, db.CreateAppParams{
-		Name: in.Name, OwnerID: currentUser(r).ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port),
-		Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU),
-		EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), CreatedAt: now, UpdatedAt: now,
+	cpu, _ := cpuMillis(in.CPUReservation)
+	var node db.Node
+	var app db.App
+	err = s.store.InTx(ctx, func(q *db.Queries) error {
+		var err error
+		if node, err = s.placeOn(ctx, q, candidates, reservation{int64(in.MemoryMB), cpu}); err != nil {
+			return err
+		}
+		app, err = q.CreateApp(ctx, db.CreateAppParams{
+			Name: in.Name, OwnerID: currentUser(r).ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port),
+			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU),
+			EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), CpuMillis: cpu, CreatedAt: now, UpdatedAt: now,
+		})
+		return err
 	})
+	if writeCapacityError(w, err) {
+		return
+	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		writeError(w, http.StatusConflict, "une app porte déjà ce nom")
 		return
@@ -959,10 +979,24 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	if in.Dockerfile != "" {
 		in.Image = builtImage(a.Name, in.Dockerfile)
 	}
-	a, err = s.store.UpdateAppConfig(r.Context(), db.UpdateAppConfigParams{
-		Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
-		UpdatedAt: time.Now().Unix(), ID: a.ID,
+	cpu, _ := cpuMillis(in.CPUReservation)
+	err = s.store.InTx(r.Context(), func(q *db.Queries) error {
+		current, err := q.GetApp(r.Context(), a.ID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkGrowth(r.Context(), q, appReservation(current), reservation{int64(in.MemoryMB), cpu}, current.NodeID, current.MovingFrom); err != nil {
+			return err
+		}
+		a, err = q.UpdateAppConfig(r.Context(), db.UpdateAppConfigParams{
+			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
+			CpuMillis: cpu, UpdatedAt: time.Now().Unix(), ID: a.ID,
+		})
+		return err
 	})
+	if writeCapacityError(w, err) {
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -1067,6 +1101,21 @@ func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 
 // removeApp deletes an app, the DNS record Forgeyard created for it, and then its container.
 func (s *Server) removeApp(ctx context.Context, a db.App) error {
+	s.removeAppRecord(ctx, a)
+	if err := s.store.DeleteApp(ctx, a.ID); err != nil {
+		return err
+	}
+	s.nodes.ForgetApp(a.ID)
+	s.push(ctx, a.NodeID)
+	if a.MovingFrom != 0 {
+		s.push(ctx, a.MovingFrom) // it still ran there too
+	}
+	s.nodes.DropAppData(a.ID)
+	return nil
+}
+
+// removeAppRecord deletes the DNS record Forgeyard created for an app, if any.
+func (s *Server) removeAppRecord(ctx context.Context, a db.App) {
 	if a.DnsName != "" {
 		c, err := s.loadDNSConfig(ctx)
 		if err == nil {
@@ -1082,16 +1131,6 @@ func (s *Server) removeApp(ctx context.Context, a db.App) error {
 			s.logger.Warn("deleting the app's DNS record failed", "app", a.Name, "record", a.DnsName, "err", err)
 		}
 	}
-	if err := s.store.DeleteApp(ctx, a.ID); err != nil {
-		return err
-	}
-	s.nodes.ForgetApp(a.ID)
-	s.push(ctx, a.NodeID)
-	if a.MovingFrom != 0 {
-		s.push(ctx, a.MovingFrom) // it still ran there too
-	}
-	s.nodes.DropAppData(a.ID)
-	return nil
 }
 
 // appVolume is a path kept across redeployments, with its size (-1 when not measured yet).

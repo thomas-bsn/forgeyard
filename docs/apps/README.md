@@ -67,12 +67,13 @@ Les conteneurs externes ont le logo automatique de leur image.
 | Image | ex. `nginx:alpine` (`:latest` ajouté si pas de tag) ; ou un Dockerfile |
 | Port | Le port **dans** le conteneur (ex. 3000). Rempli tout seul avec celui que l'image déclare (`EXPOSE`), lu sur son registre sans la télécharger (`internal/registry`, réponses gardées 1 h), ou avec l'`EXPOSE` du Dockerfile. Tapé à la main, il n'est plus remplacé : le formulaire propose alors le port déclaré. Images privées ou registres du réseau local : pas de suggestion. Une fois l'app lancée, l'agent lit les ports TCP sur lesquels elle écoute vraiment (dans `/proc` de l'hôte, sans rien exécuter dans le conteneur, en ignorant ceux liés à `127.0.0.1`) : s'ils ne contiennent pas le port configuré, la page de l'app le signale (« Bad Gateway ») avec un bouton « Utiliser 3000 ». |
 | Variables | 100 max., stockées chiffrées |
-| Mémoire | 64 à 16384 Mo, 512 par défaut |
+| Mémoire | 64 à 16384 Mo, 512 par défaut. C'est la limite du conteneur, et ce que l'app réserve sur son node ([capacité](../nodes/README.md#capacité)) |
+| CPU réservé | Facultatif, en cœurs (0,5 = un demi-cœur) : gardé pour l'app sur son node, sans la limiter |
 
 ## Création
 
 1. Validation, puis vérification que `nom.domaine` n'existe pas déjà dans le DNS (sinon 409 : ce nom sert déjà à un autre site).
-2. **Placement** : un admin choisit la machine dans le formulaire ; sinon (et toujours pour un utilisateur), c'est la **machine recommandée** : celle qui a le plus de mémoire libre, puis le plus de CPU, puis le moins d'apps. Aucun node en ligne : refus.
+2. **Placement** : un admin choisit la machine dans le formulaire ; sinon (et toujours pour un utilisateur), c'est la **machine recommandée** : celle qui a le plus de mémoire libre, puis le plus de CPU, puis le moins d'apps. Si elle n'a plus assez de [place à réserver](../nodes/README.md#capacité), les autres sont essayées dans cet ordre ; un node choisi qui est plein est refusé. Aucun node en ligne, ou aucun avec assez de place : refus.
 3. Création de l'enregistrement DNS (si un fournisseur est configuré). En cas d'échec, l'app est annulée.
 4. Envoi de l'état voulu au node, qui télécharge (ou construit) l'image et lance le conteneur (voir [agent](../nodes/agent.md#réconciliation)).
 
@@ -80,7 +81,7 @@ Les conteneurs externes ont le logo automatique de leur image.
 
 | Action | Effet |
 |---|---|
-| Modifier | Image, port, variables, mémoire. Nouvelle version déployée sans coupure (voir ci-dessous). |
+| Modifier | Image, port, variables, mémoire, CPU réservé. Nouvelle version déployée sans coupure (voir ci-dessous). |
 | Démarrer / Redéployer | Re-télécharge l'image et déploie une nouvelle version sans coupure |
 | Arrêter | Arrête le conteneur (il est gardé) |
 | Configuration | Même fenêtre que la création : source (image ou Dockerfile), port, variables, mémoire ; enregistrer déploie la nouvelle version sans coupure |

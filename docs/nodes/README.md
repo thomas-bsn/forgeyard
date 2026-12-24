@@ -17,6 +17,20 @@ Code : `internal/api/nodes.go`, `internal/api/localnode.go`, `internal/nodes` (c
 
 Si l'agent est connecté mais ne joint pas Docker, la carte l'affiche en rouge avec l'erreur de Docker (socket non monté, permission…).
 
+## Capacité
+
+Chaque app **réserve** sur son node sa mémoire maximale et, si elle en demande, du CPU (`internal/api/capacity.go`). Un node peut être réservé jusqu'à :
+
+> (total de la machine − 10 % de marge pour son système) × sur-engagement
+
+- **Ce qui compte** : toutes les apps du node, services de projets compris, même arrêtées ; une app qui change de node compte sur les deux tant que l'ancien la garde. Les conteneurs externes comptent pour la mémoire qu'ils utilisent en ce moment (leur CPU ne compte pas).
+- **Quand c'est vérifié** : à la création (app, projet, demande de bind mounts approuvée), quand une app ou un projet demande plus de mémoire ou de CPU, et à un changement de node. Jamais au démarrage, au redéploiement ni à une baisse : un node déjà au-dessus de sa limite (après une mise à jour de Forgeyard, ou un sur-engagement baissé) continue de fonctionner, il n'accepte juste rien de plus.
+- **Placement** : sans node choisi, le server essaie la machine recommandée, puis les autres. S'il n'y a de place nulle part, ou si le node choisi est plein, c'est refusé, avec ce qui manque.
+- **Sur-engagement** : Réglages › Capacité (admins), de 100 à 1000 %, séparément pour la RAM et le CPU, 100 % par défaut. À 150 % de RAM, on accepte moitié plus de réservations que la machine ne peut en servir : utile parce que les apps prennent rarement leur maximum, mais si toutes montent ensemble, la machine manque de mémoire et tue des processus.
+- **CPU** : la réservation est un poids, pas une limite : 1024 par cœur réservé (`CpuShares` de Docker), en plus des 1024 que Docker donne à toute app. Quand le CPU manque, l'app en reçoit plus que celles qui réservent moins ; sinon elle prend ce qu'elle veut. Ce n'est donc pas une garantie stricte. Réserver du CPU demande un node en ligne dont l'agent est à la version du server : un agent plus ancien ignorerait la réservation.
+
+La carte du node montre ce qui est réservé, sur ce qui peut l'être. Un total que l'agent n'a pas donné n'est pas vérifié. Pas encore : quotas par utilisateur, réservations de GPU.
+
 ## Ajouter une autre machine
 
 Nodes › « + Ajouter un node » ouvre un assistant en quatre étapes (`web/src/Nodes.tsx`, `AddNode`) :

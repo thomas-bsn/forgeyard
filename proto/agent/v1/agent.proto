@@ -332,6 +332,8 @@ message AppSpec {
   // volume_overrides: path → the Docker volume mounted there instead of the app's own, after a restored one
   // took its place.
   map<string, string> volume_overrides = 22;
+  // cpu_millis: the CPU it reserves, in thousandths of a core, its weight when the CPU is short; 0 for none.
+  int64 cpu_millis = 21;
 }
 
 message GpuRequest {

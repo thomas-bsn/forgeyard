@@ -27,7 +27,7 @@
 - [x] Onglet Support : demandes d'aide aux admins (général, app, infra) avec fil de réponses
 - [x] Métriques et graphiques par app, journal d'événements
 - [x] Placement sur la machine qui a le plus de mémoire libre, choix du node par les admins, déplacement d'une app entre nodes sans coupure
-- [ ] Capacité : réservations de CPU et de RAM par app
+- [x] Capacité : réservations de CPU et de RAM par app, sur-engagement réglable ([nodes](nodes/README.md#capacité))
 - [x] GPU NVIDIA par app : détection par node, tous ou un GPU, gardé aux redéploiements ([apps](apps/README.md#gpu))
 - [ ] GPU : réservations et capacité par node, autres fabricants, GPU dans un projet docker-compose
 - [x] Gestion des crashs et suspension (3 crashs en 5 minutes)
@@ -90,10 +90,7 @@
 ## Conception des fonctionnalités à venir
 
 ### Capacité
-- Chaque app réserve du CPU et de la RAM. Capacité allouable d'un node = capacité totale moins une marge système (10 % par défaut).
-- Un déploiement est accepté si `réservations existantes + nouvelle app ≤ capacité allouable`. Sinon le server essaie un autre node, puis refuse avec un message clair.
-- Sur-engagement réglable par l'admin (ex. 150 % de la RAM).
-- Node injoignable ou saturé : « Indisponible », plus aucun nouveau déploiement.
+Fait : voir [nodes](nodes/README.md#capacité). Reste : quotas par utilisateur, réservations de GPU.
 
 ### Crashs
 Fait : voir [apps](apps/README.md#crashs). Reste : garder les dernières lignes de logs du crash avec l'événement.
@@ -101,7 +98,7 @@ Fait : voir [apps](apps/README.md#crashs). Reste : garder les dernières lignes 
 ### Conteneurs externes (admin)
 - Fait : détection, logs, observabilité, événements, démarrer / arrêter / redémarrer.
 - Reste : supprimer, shell, et **adopter** : recréer le conteneur à l'identique comme app Forgeyard (volumes conservés).
-- Leur consommation compte dans la capacité du node.
+- Fait : leur mémoire utilisée compte dans la [capacité](nodes/README.md#capacité) du node.
 
 ### Domaines et ports
 - Modèle de sous-domaine réglable (par défaut `{app}.domaine`), validation automatique ou par l'admin.

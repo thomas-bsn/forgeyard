@@ -101,6 +101,7 @@ func (s *Server) handleCreateBindChange(w http.ResponseWriter, r *http.Request, 
 		originalMountsJSON = app.BindMounts
 		oldMounts = bindAPI(appBinds(app))
 		in.Name, in.Kind, in.Image, in.Dockerfile, in.Port, in.MemoryMB = app.Name, app.Kind, app.Image, app.Dockerfile, int(app.Port), int(app.MemoryMb)
+		in.CPUReservation = float64(app.CpuMillis) / 1000
 		in.Volumes = nil
 		_ = json.Unmarshal([]byte(app.Volumes), &in.Volumes)
 		in.GPU = appGpu(app)

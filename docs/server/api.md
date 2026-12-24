@@ -84,6 +84,7 @@ Les routes d'app et de projet vérifient que l'utilisateur est le propriétaire 
 | `GET /api/admin/nodes/{id}/logs?tail=` | Logs de l'agent d'un node, en direct (SSE) |
 | `POST /api/admin/nodes/{id}/check` | Vérifier un node : agent connecté, Traefik lancé, Traefik joignable par le chemin des visites |
 | `POST /api/admin/nodes/{id}/update-agent` | Mettre à jour l'agent d'un node vers la version du server |
+| `GET`, `PUT /api/admin/settings/capacity` | Sur-engagement des nodes, en % (`memoryPercent`, `cpuPercent`, de 100 à 1000) |
 | `GET`, `PUT /api/admin/settings/agents` | Mise à jour automatique des agents, version du server |
 | `POST /api/admin/apps/{id}/move` | Déplacer une app vers un autre node (`{nodeId}` ; `leaveData: true` pour une app avec des volumes, qui repart vide) |
 | `GET`, `PUT /api/admin/settings/backups`, `POST …/test` | Stockage S3 des sauvegardes et mot de passe du dépôt restic ; ouvrir le dépôt depuis un node |

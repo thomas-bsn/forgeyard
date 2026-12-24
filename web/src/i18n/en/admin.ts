@@ -553,4 +553,12 @@ export default {
   "disponibles (non listés)": "available (not listed)",
   "aucun utilisable par Docker": "none usable by Docker",
   "vérification impossible": "cannot be checked",
+  "Ce que les apps du node réservent, arrêtées comprises, et la mémoire utilisée par les conteneurs externes, sur ce qui peut l’être (Réglages › Capacité).": "What the node's apps reserve, stopped ones included, and the memory external containers use, out of what can be reserved (Settings › Capacity).",
+  "Capacité": "Capacity",
+  "Ce que les apps peuvent réserver sur chaque node.": "What apps can reserve on each node.",
+  "Sur-engagement": "Overcommit",
+  "Chaque app réserve sa mémoire maximale sur son node, même arrêtée, et du CPU si elle en demande. À 100 %, les apps se partagent la machine moins 10 % gardés pour son système. Au-delà, on accepte plus d’apps que la machine ne peut en servir si toutes utilisent leur maximum en même temps : à court de mémoire, elle arrête des apps.": "Each app reserves its maximum memory on its node, even stopped, and CPU if it asks for some. At 100%, the apps share the machine minus 10% kept for its system. Above that, more apps are accepted than the machine can serve if they all use their maximum at once: short of memory, it kills apps.",
+  "RAM (%)": "RAM (%)",
+  "CPU (%)": "CPU (%)",
+  "Vérifié à la création, au déplacement et quand une app demande plus. Les apps déjà là continuent de tourner.": "Checked on creation, on a move and when an app asks for more. The apps already there keep running.",
 } satisfies Record<string, string>
