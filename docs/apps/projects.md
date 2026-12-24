@@ -64,6 +64,7 @@ Tout le reste est refusé, avec la ligne et la raison (tous les problèmes d'un 
 | `healthcheck` | `test` (`["CMD", …]`, `["CMD-SHELL", "…"]`, une chaîne ou `["NONE"]`), `interval`, `timeout`, `start_period`, `retries`, `disable`. |
 | `restart` | `no`, `always`, `on-failure[:N]`, `unless-stopped` ; sans, `unless-stopped`. |
 | `mem_limit`, `deploy.resources.limits.memory` | La mémoire maximale, comme docker compose la lit : `512m`, `1g`, `1.5GB`, ou un nombre d'octets (`512` seul = 512 octets, refusé). Entre 64 Mo et 16 Go ; 512 Mo sans limite. Le reste de `deploy` (Swarm) est refusé. Deux limites différentes (avec `x-forgeyard.memory`) sont une erreur. Le bouton « Modifier » de la mémoire, sur la page du service, réécrit la limite là où elle est dans le fichier, ou ajoute `mem_limit` ; il refuse une limite venant d'une variable ou d'une ancre partagée. |
+| `deploy.resources.reservations.cpus` | Le CPU réservé sur le node, en cœurs (`'0.5'`), entre 0.01 et 256 ; rien sans cette ligne. La mémoire maximale de chaque service est réservée aussi ([capacité](../nodes/README.md#capacité)). |
 | `volumes:` (racine) | Des noms, sans options (`driver`, `external`… refusés). |
 | `name`, `version`, `x-…` | Ignorés (les ancres YAML `&` / `*` et `<<:` marchent). |
 | `x-forgeyard` | `expose: { port: 80 }`, `backup: { type: postgres }`, `memory: 1024` (Mo, 512 par défaut ; `mem_limit` fait la même chose et marche aussi avec docker compose). |
@@ -114,7 +115,7 @@ Vérifié sur une copie de Shameless : migrate attend postgres healthy, api atte
 
 ## Redéploiement
 
-- **Modifier le compose** (ou les variables) : le server relit le fichier et compare service par service. Seuls les services dont l'image, la commande, le compte (`user`), les variables, les volumes, le healthcheck, le port ou la mémoire changent sont redéployés ; les autres ne sont pas touchés. Un service ajouté est créé, un service retiré supprimé (ses volumes restent : ce sont ceux du projet). Un service qui devient (ou cesse d'être) le service exposé change de nom : il est remplacé.
+- **Modifier le compose** (ou les variables) : le server relit le fichier et compare service par service. Seuls les services dont l'image, la commande, le compte (`user`), les variables, les volumes, le healthcheck, le port, la mémoire ou le CPU réservé changent sont redéployés ; les autres ne sont pas touchés. Un service ajouté est créé, un service retiré supprimé (ses volumes restent : ce sont ceux du projet). Un service qui devient (ou cesse d'être) le service exposé change de nom : il est remplacé.
 - Le service exposé garde le **déploiement sans coupure** des apps (la nouvelle version démarre à côté, puis prend le relais) ; un service avec des volumes est arrêté puis relancé, comme une app avec des volumes. Une nouvelle version qui attend ses dépendances laisse l'ancienne tourner.
 - **Redéployer** recrée tous les services (images téléchargées de nouveau) et relance les jobs. **Arrêter** / **Démarrer** valent pour tous.
 - Un service se redéploie aussi seul depuis sa page d'app. Sa configuration, elle, ne se change que par le compose : modifier ou supprimer le service comme une app, ou le déplacer de node, est refusé.

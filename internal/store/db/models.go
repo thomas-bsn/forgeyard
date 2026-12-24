@@ -53,6 +53,7 @@ type App struct {
 	BindMounts     string
 	BindAuthorized int64
 	RunUser        string
+	CpuMillis      int64
 }
 
 type AppEvent struct {

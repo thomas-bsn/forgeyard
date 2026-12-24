@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import HostAccessProblems, { RunUserField } from './HostAccess'
 import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
-import { AppLogo, AreaChart, CopyField, formatBytes, LOGO_COLORS, Modal, OwnerChip, since, Switch, upFor, useRedeploy } from './ui'
+import { AppLogo, AreaChart, CopyField, formatBytes, hasRoom, LOGO_COLORS, Modal, OwnerChip, roomLeft, since, Switch, upFor, useRedeploy } from './ui'
 import { ImageCropper } from './Cropper'
 import { ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
 import { AppNetworkTab } from './Network'
@@ -606,7 +606,7 @@ function hubLogoURL(image: string): string | undefined {
 }
 
 function nodeChoiceLabel(c: NodeChoice): string {
-  return `${c.name} · ${t('{size} libres', { size: formatBytes(c.freeMemoryBytes) })} · ${c.cpus} CPU · ${c.apps > 1 ? t('{n} apps', { n: c.apps }) : t('{n} app', { n: c.apps })}${c.recommended ? ` ${t('(recommandée)')}` : ''}`
+  return `${c.name} · ${t('{size} libres', { size: formatBytes(c.freeMemoryBytes) })} · ${c.cpus} CPU · ${c.apps > 1 ? t('{n} apps', { n: c.apps }) : t('{n} app', { n: c.apps })}${roomLeft(c)}${c.recommended ? ` ${t('(recommandée)')}` : ''}`
 }
 
 // compose: a docker-compose.yml, deployed as a project (its form is in Projects.tsx).
@@ -791,7 +791,7 @@ function AppFormModal({
     if (!admin) return
     api.nodeChoices().then((c) => {
       setChoices(c)
-      setNodeId(c.find((x) => x.recommended)?.id ?? 0)
+      setNodeId((c.find((x) => hasRoom(x, 512, 0)) ?? c[0])?.id ?? 0)
     }, () => {})
   }, [admin, initial])
   // The logo preview follows the image once typing pauses, not at every key (each name is looked up).
@@ -827,6 +827,7 @@ function AppFormModal({
     if (!portTouched && suggestedKey) setPort(suggestedKey.split(',')[0])
   }, [suggestedKey, portTouched])
   const [memory, setMemory] = useState(String(initial?.memoryMb ?? 512))
+  const [cpu, setCpu] = useState(initial?.cpuReservation ? String(initial.cpuReservation) : '')
   // The saved variables come back as names only: a row keeps its value until a new one is typed.
   const [env, setEnv] = useState<{ key: string; value: string; kept?: boolean }[]>((initial?.envKeys ?? []).map((key) => ({ key, value: '', kept: true })))
   // Volumes start with the paths the image keeps (its VOLUMEs), until they are edited by hand.
@@ -878,6 +879,7 @@ function AppFormModal({
           dockerfile: source === 'dockerfile' ? dockerfile : '',
           port: Number(port),
           memoryMb: Number(memory),
+          cpuReservation: Number(cpu) || undefined,
           env: vars,
           keepEnv: keep.length ? keep : undefined,
           volumes: volumes.map((v) => v.trim()).filter(Boolean),
@@ -904,10 +906,11 @@ function AppFormModal({
 
   const chosen = typeof node === 'object' ? node : undefined
   const previewNode = useBinds ? bindNode : chosen
-  // The memory limit is a ceiling, not a reservation: an app uses what it needs, so a limit above the free
-  // memory only warns. Without a measure yet, the row is left out rather than shown as full.
+  // The memory limit is reserved on the node, but an app only uses what it needs: a limit that fits in the
+  // reservations and is above the free memory only warns. Without a measure yet, the row is left out rather than shown as full.
   const free = chosen?.freeMemoryBytes || undefined
-  const overFree = free !== undefined && Number(memory) * 1024 * 1024 > free
+  const full = !useBinds && !!chosen && !hasRoom(chosen, Number(memory), Number(cpu))
+  const overFree = !full && free !== undefined && Number(memory) * 1024 * 1024 > free
   const aside = (
     <>
       <span className="aside-label">{t('Aperçu')}</span>
@@ -947,6 +950,7 @@ function AppFormModal({
             {choices.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+                {roomLeft(c)}
                 {c.recommended ? ` ${t('(recommandé)')}` : ''}
               </option>
             ))}
@@ -972,6 +976,14 @@ function AppFormModal({
                 <dd className={overFree ? 'state-warn' : ''}>{formatBytes(free)}</dd>
               </>
             )}
+            {!useBinds && !!chosen?.memoryAllocatableBytes && (
+              <>
+                <dt>{t('RAM réservée')}</dt>
+                <dd className={full ? 'state-warn' : ''}>{formatBytes(chosen.memoryReservedBytes)} / {formatBytes(chosen.memoryAllocatableBytes)}</dd>
+                <dt>{t('CPU réservé')}</dt>
+                <dd className={full ? 'state-warn' : ''}>{formatNumber(chosen.cpuReserved)} / {formatNumber(chosen.cpuAllocatable)}</dd>
+              </>
+            )}
           </>
         )}
         <dt>{t('Données')}</dt>
@@ -980,6 +992,11 @@ function AppFormModal({
         <dt>{t('Source')}</dt>
         <dd>{sandbox ? t('Linux, accès SSH') : source === 'dockerfile' ? t('construite') : t('téléchargée')}</dd>
       </dl>
+      {full && (
+        <p className="aside-note aside-warn">
+          {t('Ce node n’a plus assez de place à réserver pour cette app : baissez sa mémoire ou son CPU, choisissez un autre node, ou augmentez le sur-engagement dans Réglages › Capacité.')}
+        </p>
+      )}
       {overFree && (
         <p className="aside-note aside-warn">
           {t('La limite ({memory} Mo) dépasse la mémoire libre du node : l’app démarre quand même, elle n’en prend que ce qu’elle utilise. Si elle monte jusque-là, elle risque d’être arrêtée faute de mémoire.', { memory })}
@@ -1080,6 +1097,10 @@ function AppFormModal({
         <label className="field">
           <span>{t('Mémoire (Mo)')}</span>
           <input type="number" min={64} max={16384} step={64} value={memory} onChange={(e) => setMemory(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>{t('CPU réservé (cœurs)')}</span>
+          <input type="number" min={0} max={256} step="any" value={cpu} onChange={(e) => setCpu(e.target.value)} placeholder={t('aucun')} title={t('Gardé pour l’app sur son node, facultatif : elle passe avant les autres quand le CPU manque, sans être limitée.')} />
         </label>
       </div>
       {!initial && source !== 'compose' && (
@@ -1334,6 +1355,7 @@ function AppDetail({
           dockerfile: full.dockerfile ?? '',
           port: change.port ?? full.port,
           memoryMb: change.memoryMb ?? full.memoryMb,
+          cpuReservation: full.cpuReservation,
           env: {},
           keepEnv: full.envKeys,
           volumes: full.volumes.filter((v) => !v.builtin).map((v) => v.path),
@@ -1575,6 +1597,12 @@ function AppDetail({
               </form>
             )}
           </dd>
+          {!!app.cpuReservation && (
+            <>
+              <dt>{t('CPU réservé')}</dt>
+              <dd>{t('{n} cœurs', { n: formatNumber(app.cpuReservation) })}</dd>
+            </>
+          )}
           {app.gpu && (
             <>
               <dt>GPU</dt>

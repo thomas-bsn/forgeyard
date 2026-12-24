@@ -69,7 +69,9 @@ type plannedApp struct {
 	Port     int64
 	Env      map[string]string
 	MemoryMB int64
-	Spec     string // the service's JSON, how it runs
+	// CPUMillis is the CPU it reserves, in thousandths of a core.
+	CPUMillis int64
+	Spec      string // the service's JSON, how it runs
 }
 
 // planServices turns a parsed compose file into the stack's apps, in start order.
@@ -77,7 +79,7 @@ func planServices(stack string, st *compose.Stack) []plannedApp {
 	out := make([]plannedApp, 0, len(st.Services))
 	for _, svc := range st.Services {
 		p := plannedApp{Name: stackAppName(stack, svc), Service: svc.Name, Kind: kindService, Image: svc.Image,
-			Port: int64(svc.Expose), Env: svc.Environment, MemoryMB: int64(svc.MemoryMB), Spec: string(must(json.Marshal(svc)))}
+			Port: int64(svc.Expose), Env: svc.Environment, MemoryMB: int64(svc.MemoryMB), CPUMillis: int64(svc.CPUMillis), Spec: string(must(json.Marshal(svc)))}
 		switch {
 		case svc.Expose > 0:
 			p.Kind = kindWeb
@@ -168,7 +170,7 @@ func diffStack(existing []stackApp, want []plannedApp) stackPlan {
 		case e.App.Name != w.Name || e.App.Kind != w.Kind:
 			plan.Remove = append(plan.Remove, e.App)
 			plan.Create = append(plan.Create, w)
-		case e.App.Image != w.Image || e.App.Port != w.Port || e.App.MemoryMb != w.MemoryMB || e.App.ServiceSpec != w.Spec || !maps.Equal(e.Env, w.Env):
+		case e.App.Image != w.Image || e.App.Port != w.Port || e.App.MemoryMb != w.MemoryMB || e.App.CpuMillis != w.CPUMillis || e.App.ServiceSpec != w.Spec || !maps.Equal(e.Env, w.Env):
 			plan.Update = append(plan.Update, stackUpdate{App: e.App, Want: w})
 		default:
 			plan.Same = append(plan.Same, e.App)
@@ -737,13 +739,15 @@ type stackPreviewBind struct {
 }
 
 type stackPreviewService struct {
-	Name      string               `json:"name"`
-	App       string               `json:"app"`
-	Image     string               `json:"image"`
-	Kind      string               `json:"kind"`
-	Port      int                  `json:"port,omitempty"`
-	MemoryMB  int                  `json:"memoryMb"`
-	DependsOn []compose.Dependency `json:"dependsOn"`
+	Name     string `json:"name"`
+	App      string `json:"app"`
+	Image    string `json:"image"`
+	Kind     string `json:"kind"`
+	Port     int    `json:"port,omitempty"`
+	MemoryMB int    `json:"memoryMb"`
+	// CPUReservation is the CPU it reserves, in cores.
+	CPUReservation float64              `json:"cpuReservation,omitempty"`
+	DependsOn      []compose.Dependency `json:"dependsOn"`
 	// Mounts are the named volumes and host folders the service mounts, as the Compose declares them.
 	Mounts []compose.Mount `json:"mounts"`
 	Backup string          `json:"backup,omitempty"`
@@ -803,7 +807,7 @@ func (s *Server) handleValidateStack(w http.ResponseWriter, r *http.Request) {
 			if mounts == nil {
 				mounts = []compose.Mount{}
 			}
-			out.Services = append(out.Services, stackPreviewService{Name: p.Service, App: p.Name, Image: p.Image, Kind: p.Kind, Port: int(p.Port), MemoryMB: memoryMB, DependsOn: deps, Mounts: mounts, Backup: svc.Backup})
+			out.Services = append(out.Services, stackPreviewService{Name: p.Service, App: p.Name, Image: p.Image, Kind: p.Kind, Port: int(p.Port), MemoryMB: memoryMB, CPUReservation: float64(p.CPUMillis) / 1000, DependsOn: deps, Mounts: mounts, Backup: svc.Backup})
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -925,7 +929,7 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, code, msg)
 		return
 	}
-	node, err := s.pickNode(ctx, in.NodeID)
+	candidates, err := s.candidateNodes(ctx, in.NodeID, nil)
 	if errors.Is(err, errNoNode) {
 		writeError(w, http.StatusServiceUnavailable, "aucun node en ligne pour accueillir le projet")
 		return
@@ -954,9 +958,13 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().Unix()
 	var st db.Stack
+	var node db.Node
 	var created []db.App
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
 		var err error
+		if node, err = s.placeOn(ctx, q, candidates, plannedReservation(want)); err != nil {
+			return err
+		}
 		st, err = q.CreateStack(ctx, db.CreateStackParams{Name: in.Name, OwnerID: user.ID, NodeID: node.ID, Compose: in.Compose,
 			EnvSealed: sealed, RegistrySealed: registry, CreatedAt: now, UpdatedAt: now})
 		if err != nil {
@@ -971,6 +979,9 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	if writeCapacityError(w, err) {
+		return
+	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		writeError(w, http.StatusConflict, "ce nom est déjà pris : choisissez-en un autre")
 		return
@@ -1001,7 +1012,7 @@ func (s *Server) createStackApp(ctx context.Context, q *db.Queries, st db.Stack,
 	}
 	now := time.Now().Unix()
 	return q.CreateStackApp(ctx, db.CreateStackAppParams{Name: p.Name, OwnerID: st.OwnerID, NodeID: st.NodeID, Kind: p.Kind, Image: p.Image,
-		Port: p.Port, EnvSealed: sealed, MemoryMb: p.MemoryMB, StackID: st.ID, Service: p.Service, ServiceSpec: p.Spec, CreatedAt: now, UpdatedAt: now})
+		Port: p.Port, EnvSealed: sealed, MemoryMb: p.MemoryMB, CpuMillis: p.CPUMillis, StackID: st.ID, Service: p.Service, ServiceSpec: p.Spec, CreatedAt: now, UpdatedAt: now})
 }
 
 // createAppRecord points an app's domain to its node, when Forgeyard manages the DNS records.
@@ -1124,7 +1135,8 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 		own[a.Name] = true
 	}
 	own[st.Name] = true // the stack holds its own name
-	plan := diffStack(existing, planServices(st.Name, parsed))
+	want := planServices(st.Name, parsed)
+	plan := diffStack(existing, want)
 	c, err := s.loadDNSConfig(ctx)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -1159,15 +1171,21 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 		return
 	}
 	user := currentUser(r)
-	for _, a := range plan.Remove {
-		if err := s.removeApp(ctx, a); err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-	}
 	var created []db.App
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
-		var err error
+		current, err := q.ListStackApps(ctx, st.ID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkGrowth(ctx, q, appsReservation(current), plannedReservation(want), st.NodeID); err != nil {
+			return err
+		}
+		// Removed with the rest of the edit, so that a refused one leaves every service in place.
+		for _, a := range plan.Remove {
+			if err := q.DeleteApp(ctx, a.ID); err != nil {
+				return err
+			}
+		}
 		if st, err = q.UpdateStack(ctx, db.UpdateStackParams{Compose: in.Compose, EnvSealed: sealed, RegistrySealed: registry, UpdatedAt: time.Now().Unix(), ID: st.ID}); err != nil {
 			return err
 		}
@@ -1177,7 +1195,7 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 				return err
 			}
 			if _, err := q.UpdateStackApp(ctx, db.UpdateStackAppParams{Image: u.Want.Image, Port: u.Want.Port, EnvSealed: env,
-				MemoryMb: u.Want.MemoryMB, ServiceSpec: u.Want.Spec, UpdatedAt: time.Now().Unix(), ID: u.App.ID}); err != nil {
+				MemoryMb: u.Want.MemoryMB, CpuMillis: u.Want.CPUMillis, ServiceSpec: u.Want.Spec, UpdatedAt: time.Now().Unix(), ID: u.App.ID}); err != nil {
 				return err
 			}
 		}
@@ -1190,6 +1208,9 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 		}
 		return nil
 	})
+	if writeCapacityError(w, err) {
+		return
+	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		writeError(w, http.StatusConflict, "un service prendrait le nom d'une app existante : renommez-le")
 		return
@@ -1197,6 +1218,12 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 	if err != nil {
 		s.internalError(w, r, err)
 		return
+	}
+	// Before the new records: a replaced service may give its domain to the one that takes its place. The
+	// data of a service is its project's: nothing to drop on the node.
+	for _, a := range plan.Remove {
+		s.removeAppRecord(ctx, a)
+		s.nodes.ForgetApp(a.ID)
 	}
 	for _, a := range created {
 		if a.Kind == kindWeb {

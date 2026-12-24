@@ -87,6 +87,7 @@ async function setAppPort(appId: number, port: number) {
     dockerfile: a.dockerfile ?? '',
     port,
     memoryMb: a.memoryMb,
+    cpuReservation: a.cpuReservation,
     env: {},
     keepEnv: a.envKeys,
     volumes: a.volumes.filter((v) => !v.builtin).map((v) => v.path),

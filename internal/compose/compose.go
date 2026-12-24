@@ -70,6 +70,8 @@ type Service struct {
 	Expose   int    `json:"-"`
 	Backup   string `json:"backup,omitempty"` // "postgres": backed up with pg_dump instead of its files
 	MemoryMB int    `json:"-"`                // 0 for the default
+	// CPUMillis is the CPU it reserves (deploy.resources.reservations.cpus), in thousandths of a core.
+	CPUMillis int `json:"-"`
 }
 
 // Mount puts a named volume or an explicitly requested host directory in a service's container.
@@ -284,7 +286,7 @@ func (p *parser) service(name string, keyN, n *yaml.Node, volumes map[string]boo
 				mem.add(p, v, "mem_limit", mb)
 			}
 		case "deploy":
-			p.deploy(v, name, &mem)
+			p.deploy(v, name, &mem, &svc.CPUMillis)
 		case "image":
 			imageN = v
 			svc.Image = p.scalar(v, name+".image")

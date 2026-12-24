@@ -468,7 +468,7 @@ func (q *Queries) ListOwnBindRequests(ctx context.Context, authorID int64) ([]Bi
 }
 
 const revokeAppBindMounts = `-- name: RevokeAppBindMounts :one
-UPDATE apps SET bind_authorized = 0, running = 0, updated_at = ? WHERE id = ? RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user
+UPDATE apps SET bind_authorized = 0, running = 0, updated_at = ? WHERE id = ? RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user, cpu_millis
 `
 
 type RevokeAppBindMountsParams struct {
@@ -511,6 +511,7 @@ func (q *Queries) RevokeAppBindMounts(ctx context.Context, arg RevokeAppBindMoun
 		&i.BindMounts,
 		&i.BindAuthorized,
 		&i.RunUser,
+		&i.CpuMillis,
 	)
 	return i, err
 }

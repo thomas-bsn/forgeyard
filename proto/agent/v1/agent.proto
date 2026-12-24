@@ -329,6 +329,8 @@ message AppSpec {
   bool bind_authorized = 18;
   repeated string protected_host_paths = 19;
   string user = 20; // the container's user, uid or uid:gid; empty: the image's own
+  // cpu_millis: the CPU it reserves, in thousandths of a core, its weight when the CPU is short; 0 for none.
+  int64 cpu_millis = 21;
 }
 
 message GpuRequest {

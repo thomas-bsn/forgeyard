@@ -591,4 +591,11 @@ export default {
   "Cette app a des dossiers de la machine : seul son propriétaire ou un admin change son utilisateur.": "This app has folders of the machine: only its owner or an admin changes its user.",
   "Les volumes et fichiers déjà créés restent à l’ancien utilisateur : le nouveau peut ne pas y avoir accès. Forgeyard ne les modifie pas.": "Existing volumes and files still belong to the previous user: the new one may not have access to them. Forgeyard does not change them.",
   "Le /root d’une sandbox appartient à root : un autre utilisateur n’y a pas accès.": "A sandbox’s /root belongs to root: another user has no access to it.",
+  "{size} à réserver": "{size} left to reserve",
+  "RAM réservée": "Reserved RAM",
+  "CPU réservé": "Reserved CPU",
+  "CPU réservé (cœurs)": "Reserved CPU (cores)",
+  "{n} cœurs réservés": "{n} cores reserved",
+  "Ce node n’a plus assez de place à réserver pour cette app : baissez sa mémoire ou son CPU, choisissez un autre node, ou augmentez le sur-engagement dans Réglages › Capacité.": "This node does not have enough room left to reserve for this app: lower its memory or CPU, choose another node, or raise the overcommit in Settings › Capacity.",
+  "Gardé pour l’app sur son node, facultatif : elle passe avant les autres quand le CPU manque, sans être limitée.": "Kept for the app on its node, optional: it goes before the others when CPU is short, without being limited.",
 } satisfies Record<string, string>

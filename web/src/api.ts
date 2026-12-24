@@ -230,6 +230,7 @@ export type Node = {
   updateStep?: 'download' | 'restart'
   updateError?: string
   gpus: NodeGpus
+  capacity?: Capacity
   lastSeenAt?: number
   isLocal: boolean
   publicIp: string
@@ -278,6 +279,7 @@ export type App = {
   image: string
   port: number
   memoryMb: number
+  cpuReservation?: number // the CPU it reserves on its node, in cores
   running: boolean
   url?: string
   state: AppState
@@ -379,6 +381,7 @@ export type StackPreview = {
     kind: App['kind']
     port?: number
     memoryMb?: number
+    cpuReservation?: number
     dependsOn: { service: string; condition: string }[]
     /** Named volumes and host folders, as the Compose declares them. */
     mounts?: { kind?: string; volume: string; source?: string; target: string; readOnly?: boolean }[]
@@ -453,6 +456,7 @@ export type AppInput = {
   dockerfile?: string
   port: number
   memoryMb: number
+  cpuReservation?: number // in cores
   env: Record<string, string>
   keepEnv?: string[] // variables of the saved app left as they are: their values never reach the form
   nodeId?: number
@@ -482,7 +486,13 @@ export type Gpu = { vendor: string; index: number; id: string; name: string; mem
 /** What a node's Docker gives containers: ok, unsupported (with why), error, or '' not checked yet. */
 export type NodeGpus = { status: '' | 'ok' | 'unsupported' | 'error'; error?: string; gpus: Gpu[] }
 
-export type NodeChoice = {
+/** What is reserved on a node (its external containers' use included) and what can be; 0 when unknown. CPU in cores. */
+export type Capacity = { memoryReservedBytes: number; memoryAllocatableBytes: number; cpuReserved: number; cpuAllocatable: number }
+
+/** How much of the nodes can be reserved, in percent of what they really have. */
+export type Overcommit = { memoryPercent: number; cpuPercent: number }
+
+export type NodeChoice = Capacity & {
   id: number
   name: string
   cpus: number
@@ -668,6 +678,8 @@ export const api = {
   saveNotifySettings: (body: { webhook?: string; clear?: boolean; supportWebhook?: string; clearSupport?: boolean; events: NotifySettings['events'] }) =>
     request<NotifySettings>('PUT', '/api/admin/settings/notifications', body),
   updateAgent: (nodeId: number) => request<Node>('POST', `/api/admin/nodes/${nodeId}/update-agent`, {}),
+  capacitySettings: () => request<Overcommit>('GET', '/api/admin/settings/capacity'),
+  saveCapacitySettings: (over: Overcommit) => request<Overcommit>('PUT', '/api/admin/settings/capacity', over),
   agentSettings: () => request<{ autoUpdate: boolean; serverVersion: string }>('GET', '/api/admin/settings/agents'),
   saveAgentSettings: (autoUpdate: boolean) => request<{ autoUpdate: boolean; serverVersion: string }>('PUT', '/api/admin/settings/agents', { autoUpdate }),
   testNotify: () => request<void>('POST', '/api/admin/settings/notifications/test', {}),
