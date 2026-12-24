@@ -6,6 +6,7 @@ import { ImageCropper } from './Cropper'
 import { ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
 import { AppNetworkTab } from './Network'
 import Access, { RoleBadge } from './Access'
+import Versions from './Versions'
 import { formatDateTime, formatNumber, formatTime, lang, t } from './i18n'
 // xterm.js is large: it loads only when a terminal opens.
 const Terminal = lazy(() => import('./Terminal'))
@@ -1259,7 +1260,7 @@ function AppFormModal({
   )
 }
 
-type DetailTab = 'observability' | 'logs' | 'terminal' | 'network' | 'events' | 'access'
+type DetailTab = 'observability' | 'logs' | 'terminal' | 'network' | 'versions' | 'events' | 'access'
 
 function BindChangeModal({ app, admin, superadmin, onClose, onSubmitted, onRevoked }: { app: App; admin: boolean; superadmin: boolean; onClose: () => void; onSubmitted: (id: number) => void; onRevoked: () => void }) {
   const [nodes, setNodes] = useState<BindNode[]>([])
@@ -1721,7 +1722,7 @@ function AppDetail({
       </aside>
 
       <main className="detail-main">
-        <DetailTabs tab={tab} onTab={setTab} label={t('Vues de l’app')} withTerminal={isOwner} withNetwork withAccess />
+        <DetailTabs tab={tab} onTab={setTab} label={t('Vues de l’app')} withTerminal={isOwner} withNetwork withVersions={!app.stackId} withAccess />
         {tab === 'observability' && (
           <Observability
             m={{
@@ -1749,6 +1750,7 @@ function AppDetail({
             <div className="empty-state">{t('L’app doit être en ligne pour ouvrir un terminal.')}</div>
           ))}
         {tab === 'network' && <AppNetworkTab app={app} onChange={onChange} />}
+        {tab === 'versions' && <Versions app={app} canRestore={canWrite} onChange={onChange} />}
         {tab === 'events' && <Events eventsKey={`app-${app.id}`} load={() => api.appEvents(app.id)} />}
         {tab === 'access' && <Access kind="apps" id={app.id} name={app.name} owner={isOwner} onTransferred={() => go('apps')} />}
       </main>
@@ -2099,6 +2101,7 @@ function DetailTabs({
   label,
   withTerminal,
   withNetwork,
+  withVersions,
   withAccess,
 }: {
   tab: DetailTab
@@ -2106,6 +2109,7 @@ function DetailTabs({
   label: string
   withTerminal?: boolean
   withNetwork?: boolean
+  withVersions?: boolean
   withAccess?: boolean
 }) {
   return (
@@ -2116,6 +2120,7 @@ function DetailTabs({
           ['logs', t('Logs')],
           ...(withTerminal ? ([['terminal', t('Terminal')]] as const) : []),
           ...(withNetwork ? ([['network', t('Réseau')]] as const) : []),
+          ...(withVersions ? ([['versions', t('Versions')]] as const) : []),
           ['events', t('Événements')],
           ...(withAccess ? ([['access', t('Accès')]] as const) : []),
         ] as const

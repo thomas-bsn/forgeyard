@@ -49,6 +49,8 @@ Toutes les écritures sont en JSON. Les routes sont déclarées dans `internal/a
 | `GET /api/apps/{id}/logs?tail=` | Logs en direct (SSE) |
 | `GET /api/apps/{id}/usage` | CPU et mémoire de la dernière heure |
 | `GET /api/apps/{id}/events` | Derniers événements |
+| `GET /api/apps/{id}/versions` | Dernières versions mises en ligne, avec les noms des variables qu'un retour changerait (contributeur au moins) |
+| `POST /api/apps/{id}/versions/{version}/restore` | Revenir à une version |
 | `GET /api/apps/{id}/network` | Chemin d'une requête vérifié étape par étape, réseaux et ports de l'app |
 | `POST /api/apps/{id}/network/test` | Demander l'adresse de l'app depuis la machine de Forgeyard |
 | `GET /api/apps/{id}/terminal` (WebSocket) | Shell dans le conteneur : binaire = frappes et sortie, texte = `resize` et `exit` |

@@ -272,8 +272,9 @@ func (s *Server) desiredState(ctx context.Context, nodeID int64) (*agentpb.Desir
 		if s.agentIgnoresUser(nodeID, a.RunUser) {
 			running = false
 		}
+		image, built := runImage(a)
 		d.Apps = append(d.Apps, &agentpb.AppSpec{
-			Id: a.ID, Name: a.Name, Image: a.Image, Port: int32(a.Port), Env: env,
+			Id: a.ID, Name: a.Name, Image: image, BuiltImage: built, Port: int32(a.Port), Env: env,
 			Hostname: webHost(c, a), Running: running, BindMounts: binds, BindAuthorized: a.BindAuthorized != 0, ProtectedHostPaths: s.protectedBindPaths(node),
 			MemoryBytes: a.MemoryMb << 20, Generation: a.Generation, Leaving: a.MovingFrom == nodeID,
 			Dockerfile: a.Dockerfile, Sandbox: a.Kind == kindSandbox, Volumes: appVolumes(a), Stack: stacks[a.ID], Gpu: appGpu(a).spec(),
@@ -874,7 +875,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		app, err = q.CreateApp(ctx, db.CreateAppParams{
 			Name: in.Name, OwnerID: currentUser(r).ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port),
 			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User,
-			EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), CpuMillis: cpu, CreatedAt: now, UpdatedAt: now,
+			EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), CpuMillis: cpu, DeployedBy: deployer(r), CreatedAt: now, UpdatedAt: now,
 		})
 		return err
 	})
@@ -945,6 +946,12 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	s.deployConfig(w, r, a, in, nil)
+}
+
+// deployConfig checks a configuration and deploys it to an app: the one of its form, or the one of a
+// previous version, which then runs its exact image and starts the app if it was stopped.
+func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, in appInput, version *db.AppVersion) {
 	// GPUs, like host folders and nodes, are not for a contributor to hand themselves; nor is the user of an
 	// app with host folders, which decides what it can do there.
 	if sealGpu(in.GPU) != sealGpu(appGpu(a)) || (in.User != a.RunUser && len(appBinds(a)) > 0) {
@@ -1005,17 +1012,34 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 		if err := s.checkGrowth(r.Context(), q, appReservation(current), reservation{int64(in.MemoryMB), cpu}, current.NodeID, current.MovingFrom); err != nil {
 			return err
 		}
+		pinned := ""
+		if version != nil {
+			pinned = version.ImageDigest
+		} else if in.Image == current.Image && in.Dockerfile == current.Dockerfile {
+			pinned = current.PinnedImage // still the version it went back to
+		}
 		a, err = q.UpdateAppConfig(r.Context(), db.UpdateAppConfigParams{
 			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
-			CpuMillis: cpu, UpdatedAt: time.Now().Unix(), ID: a.ID,
+			CpuMillis: cpu, PinnedImage: pinned, DeployedBy: deployer(r), UpdatedAt: time.Now().Unix(), ID: a.ID,
 		})
+		if err == nil && version != nil {
+			a, err = startRestored(r.Context(), q, a)
+		}
 		return err
 	})
+	if errors.Is(err, errBindRevoked) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if writeCapacityError(w, err) {
 		return
 	}
 	if err != nil {
 		s.internalError(w, r, err)
+		return
+	}
+	if version != nil {
+		s.versionRestored(w, r, a)
 		return
 	}
 	source := a.Image
@@ -1068,6 +1092,15 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if params.Running == 1 && len(appBinds(current)) > 0 && current.BindAuthorized == 0 {
 			return errBindRevoked
+		}
+		if params.Running == 1 {
+			pinned := current.PinnedImage
+			if action == "redeploy" {
+				pinned = "" // redeploying takes the latest image again
+			}
+			if err := q.SetAppDeployment(r.Context(), db.SetAppDeploymentParams{PinnedImage: pinned, DeployedBy: deployer(r), ID: a.ID}); err != nil {
+				return err
+			}
 		}
 		a, err = q.SetAppRunning(r.Context(), params)
 		return err

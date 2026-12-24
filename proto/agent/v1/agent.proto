@@ -331,6 +331,9 @@ message AppSpec {
   string user = 20; // the container's user, uid or uid:gid; empty: the image's own
   // cpu_millis: the CPU it reserves, in thousandths of a core, its weight when the CPU is short; 0 for none.
   int64 cpu_millis = 21;
+  // built_image: the ID of an image already built from dockerfile, run again if it is still on the node
+  // (going back to a previous version); otherwise the node builds it again.
+  string built_image = 23;
 }
 
 message GpuRequest {
@@ -420,6 +423,9 @@ message AppStatus {
   // What the app's main process may do in its approved host folders, once checked, and as whom (uid:gid).
   repeated BindAccess bind_access = 15;
   string run_as = 16;
+  // online: the version that went online, once the app's current spec runs and is ready. Not set while a
+  // previous version still serves.
+  OnlineVersion online = 17;
 }
 
 // BindAccess is what an app can do in one of its bind mounts: ok, denied, or unknown when it could not be
@@ -428,6 +434,11 @@ message BindAccess {
   string target = 1;
   string read = 2;
   string write = 3;
+}
+
+message OnlineVersion {
+  int64 generation = 1; // AppSpec.generation
+  string image = 2;     // what it runs: repo@sha256:… when pulled, the image's ID when built on the node
 }
 
 message StartLogs {

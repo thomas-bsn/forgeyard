@@ -156,6 +156,22 @@ Si la nouvelle version ne démarre pas (elle s'arrête, plante ou n'est pas prê
 
 Une app arrêtée, ou sans conteneur, est simplement recréée.
 
+## Versions et retour en arrière
+
+L'onglet **Versions** de la page d'une app liste les **10 dernières versions vraiment mises en ligne**, avec leur date, leur source, leur auteur et celle en cours. **Revenir à cette version** la redéploie. Seulement pour les apps seules : un service de [projet](projects.md) suit le `docker-compose.yml` du projet.
+
+- **Ce qui compte comme version** : l'agent annonce une version quand le conteneur de la génération en cours est prêt (healthcheck « healthy », sinon 5 secondes de marche). Une modification dont le déploiement a échoué n'en est pas une, et relancer la même image avec la même configuration non plus. Une app déjà en place a sa première version dès que son agent est à jour ; un agent plus ancien n'en annonce aucune.
+- **Ce qui est gardé** : la source, l'image exacte (`nginx@sha256:…`, ou l'identifiant de l'image construite), le port, la mémoire, le CPU réservé, les chemins des volumes, la demande de GPU, l'utilisateur du conteneur et les variables, chiffrées comme celles de l'app (table `app_versions`).
+- **Image publiée** : c'est l'empreinte de l'époque qui est relancée, même si le tag (`:latest`) a changé. Elle est gardée ensuite, au démarrage comme à la modification du reste de la configuration ; **Redéployer**, ou changer d'image, reprend le tag. Si le registre a supprimé cette image et que le node ne l'a plus, le déploiement échoue avec son erreur.
+- **Dockerfile** : l'image déjà construite est réutilisée si elle est encore sur le node, sinon elle est reconstruite, et le résultat peut différer (image de base, paquets, code téléchargé). Comme l'agent supprime l'image d'un Dockerfile remplacé, revenir à un **autre** Dockerfile reconstruit presque toujours.
+- **Volumes** : leurs données ne reviennent jamais en arrière, la confirmation le dit. Seule la liste des chemins gardés est celle de la version.
+- **Variables** : celles de la version sont rétablies. La confirmation donne les **noms** de celles qui changent, reviennent ou disparaissent, jamais les valeurs. Après un transfert, le nouveau propriétaire peut aussi rétablir les anciennes versions, donc leurs variables.
+- **Droits** : mêmes contrôles que modifier et démarrer (contributeur au moins ; un viewer voit la liste, sans les noms des variables). Un compte suspendu ou des bind mounts révoqués bloquent le retour ; les bind mounts ne font pas partie d'une version et restent ceux d'aujourd'hui. Si la demande de GPU change, ou l'utilisateur d'une app qui a des bind mounts, il faut être propriétaire ou admin, et le node doit avoir ces GPU.
+- **Capacité** : une version qui réserve plus de RAM ou de CPU que l'app aujourd'hui est refusée si le node n'a plus la place, sans rien changer à l'app.
+- Le retour est un déploiement ordinaire : sans coupure, et l'ancienne version reste en ligne si celle-ci ne démarre pas. Il démarre une app arrêtée ou suspendue pour crashs.
+
+Code : `internal/api/versions.go`, `internal/agent/versions.go`, `web/src/Versions.tsx`.
+
 ## Crashs
 
 Docker relance une app qui s'arrête toute seule (redémarrage `unless-stopped`). Forgeyard compte ces redémarrages, et les arrêts avec un code d'erreur ou par manque de mémoire :
