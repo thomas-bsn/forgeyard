@@ -3,7 +3,9 @@ import {
   api,
   ApiError,
   errorMessage,
+  type AccessRole,
   type App,
+  type BackupOwner,
   type BackupPolicy,
   type BindNode,
   type ComposeError,
@@ -1141,7 +1143,35 @@ function VolumeList({ stack, onChange }: { stack: Stack; onChange: () => void })
   return (
     <div className="volume-cards">
       {stack.volumes.map((v) => (
-        <VolumeCard key={v.name} stack={stack} volume={v} onChange={onChange} />
+        <VolumeCard key={v.name} of={{ kind: 'stacks', id: stack.id }} role={stack.role} volume={v} onChange={onChange} />
+      ))}
+    </div>
+  )
+}
+
+/** The volumes of an app outside projects, and their backups. */
+export function AppVolumes({ app, onChange }: { app: App; onChange: () => void }) {
+  const [volumes, setVolumes] = useState<StackVolume[] | null>(null)
+  const [error, setError] = useState('')
+  const load = () =>
+    api.appVolumes(app.id).then(
+      (v) => {
+        setVolumes(v)
+        setError('')
+      },
+      (err) => setError(errorMessage(err)),
+    )
+  // Backups and restores run in the background: followed while the tab is open.
+  useEffect(() => {
+    load()
+    const timer = setInterval(load, 3000)
+    return () => clearInterval(timer)
+  }, [app.id])
+  return (
+    <div className="volume-cards">
+      {error && <p className="error">{error}</p>}
+      {volumes?.map((v) => (
+        <VolumeCard key={v.name} of={{ kind: 'apps', id: app.id }} role={app.role} volume={v} onChange={() => (load(), onChange())} />
       ))}
     </div>
   )
@@ -1149,8 +1179,12 @@ function VolumeList({ stack, onChange }: { stack: Stack; onChange: () => void })
 
 const dateTime = (unix: number) => formatDateTime(unix, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
-function VolumeCard({ stack, volume: v, onChange }: { stack: Stack; volume: StackVolume; onChange: () => void }) {
+function VolumeCard({ of, role, volume: v, onChange }: { of: BackupOwner; role?: AccessRole; volume: StackVolume; onChange: () => void }) {
   const p = v.backup
+  const key = v.key ?? v.name
+  // As the server decides: a contributor plans and runs backups, only the owner or an admin restores.
+  const canWrite = role !== 'viewer'
+  const isOwner = !role
   const [enabled, setEnabled] = useState(p?.enabled ?? false)
   const [schedule, setSchedule] = useState<BackupPolicy['schedule']>(p?.schedule ?? 'daily')
   const [hour, setHour] = useState(p?.hour ?? 3)
@@ -1193,9 +1227,10 @@ function VolumeCard({ stack, volume: v, onChange }: { stack: Stack; volume: Stac
           <strong>{t('Sauvegardes planifiées')}</strong>
           <span className="muted"> {t('vers le stockage de l’instance')}</span>
         </span>
-        <Switch checked={enabled} disabled={busy} onChange={setEnabled} label={t('Sauvegarder {name}', { name: v.name })} />
+        <Switch checked={enabled} disabled={busy || !canWrite} onChange={setEnabled} label={t('Sauvegarder {name}', { name: v.name })} />
       </div>
-      {enabled && (
+      {!v.postgres && <small className="muted">{t('Copie des fichiers : une base de données qui tourne pendant la sauvegarde peut y être incohérente.')}</small>}
+      {enabled && canWrite && (
         <div className="form-row backup-form">
           <label className="field">
             <span>{t('Quand')}</span>
@@ -1228,7 +1263,7 @@ function VolumeCard({ stack, volume: v, onChange }: { stack: Stack; volume: Stac
             type="button"
             className="btn btn-primary btn-small"
             disabled={busy}
-            onClick={() => run(() => (enabled || p ? api.saveBackupPolicy(stack.id, v.name, { schedule, hour, keep, enabled }) : Promise.resolve()))}
+            onClick={() => run(() => (enabled || p ? api.saveBackupPolicy(of, key, { schedule, hour, keep, enabled }) : Promise.resolve()))}
           >
             {t('Enregistrer')}
           </button>
@@ -1250,14 +1285,16 @@ function VolumeCard({ stack, volume: v, onChange }: { stack: Stack; volume: Stac
         </p>
       )}
       {error && <p className="error">{error}</p>}
-      {p && (
+      {p && canWrite && (
         <div className="volume-card-actions">
-          <button type="button" className="btn btn-small" disabled={busy || p.lastStatus === 'running'} onClick={() => run(() => api.runBackup(stack.id, v.name))}>
+          <button type="button" className="btn btn-small" disabled={busy || p.lastStatus === 'running'} onClick={() => run(() => api.runBackup(of, key))}>
             {t('Sauvegarder maintenant')}
           </button>
-          <button type="button" className="btn btn-small" disabled={busy} onClick={() => setRestoring(true)}>
-            {t('Restaurer…')}
-          </button>
+          {isOwner && (
+            <button type="button" className="btn btn-small" disabled={busy} onClick={() => setRestoring(true)}>
+              {t('Restaurer…')}
+            </button>
+          )}
         </div>
       )}
       {p && p.restores.length > 0 && (
@@ -1273,7 +1310,7 @@ function VolumeCard({ stack, volume: v, onChange }: { stack: Stack; volume: Stac
               {r.status === 'ok' &&
                 (r.inUse ? (
                   <span className="badge badge-accent">{t('utilisé')}</span>
-                ) : (
+                ) : isOwner && (
                   <button
                     type="button"
                     className="btn btn-small"
@@ -1286,7 +1323,7 @@ function VolumeCard({ stack, volume: v, onChange }: { stack: Stack; volume: Stac
                             : t('Utiliser {restored} à la place de {volume} ? {services} redémarre sur la sauvegarde ; le volume actuel reste sur le node.', { restored: r.volume, volume: v.name, services: v.services.join(', ') }),
                         )
                       )
-                        run(() => api.useRestore(stack.id, v.name, r.id))
+                        run(() => api.useRestore(of, key, r.id))
                     }}
                   >
                     {t('Utiliser ce volume')}
@@ -1296,30 +1333,31 @@ function VolumeCard({ stack, volume: v, onChange }: { stack: Stack; volume: Stac
           ))}
         </ul>
       )}
-      {restoring && <RestoreModal stack={stack} volume={v} onClose={() => setRestoring(false)} onStarted={() => (setRestoring(false), onChange())} />}
+      {restoring && <RestoreModal of={of} volume={v} onClose={() => setRestoring(false)} onStarted={() => (setRestoring(false), onChange())} />}
     </section>
   )
 }
 
-function RestoreModal({ stack, volume, onClose, onStarted }: { stack: Stack; volume: StackVolume; onClose: () => void; onStarted: () => void }) {
+function RestoreModal({ of, volume, onClose, onStarted }: { of: BackupOwner; volume: StackVolume; onClose: () => void; onStarted: () => void }) {
   const [snapshots, setSnapshots] = useState<Snapshot[] | null>(null)
   const [picked, setPicked] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const key = volume.key ?? volume.name
   useEffect(() => {
-    api.snapshots(stack.id, volume.name).then(
+    api.snapshots(of, key).then(
       (s) => {
         setSnapshots(s)
         setPicked(s[0]?.id ?? '')
       },
       (err) => setError(errorMessage(err)),
     )
-  }, [stack.id, volume.name])
+  }, [of.kind, of.id, key])
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     try {
-      await api.restoreBackup(stack.id, volume.name, picked)
+      await api.restoreBackup(of, key, picked)
       onStarted()
     } catch (err) {
       setError(errorMessage(err))

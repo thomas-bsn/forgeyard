@@ -201,6 +201,7 @@ message Postgres {
   string image = 5;
   string data_path = 6; // where its data volume is mounted: the restore container mounts the new volume there
   string pgdata = 7;    // its PGDATA, when the service sets one
+  string run_as = 8;    // the user its container runs as, when set: the restored files must be that user's
 }
 
 message BackupResult {
@@ -242,6 +243,7 @@ message Hello {
   bool self_update = 3;
   bool bind_mounts = 4; // agent enforces approved bind mounts and validates host paths
   bool github = 24;     // agent builds AppSpec.github; an older one would pull the image's name from Docker Hub
+  bool app_backups = 22; // agent mounts volume_overrides, and does not back up a missing volume as an empty one
 }
 
 message NodeInfo {
@@ -329,6 +331,9 @@ message AppSpec {
   repeated BindMount bind_mounts = 17;
   bool bind_authorized = 18;
   repeated string protected_host_paths = 19;
+  // volume_overrides: path → the Docker volume mounted there instead of the app's own, after a restored one
+  // took its place.
+  map<string, string> volume_overrides = 22;
   string user = 20; // the container's user, uid or uid:gid; empty: the image's own
   // cpu_millis: the CPU it reserves, in thousandths of a core, its weight when the CPU is short; 0 for none.
   int64 cpu_millis = 21;

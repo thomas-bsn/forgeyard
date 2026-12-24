@@ -52,6 +52,9 @@ UPDATE apps SET image = ?, dockerfile = ?, github = ?, port = ?, env_sealed = ?,
 WHERE id = ?
 RETURNING *;
 
+-- name: SetAppVolumeOverrides :one
+UPDATE apps SET volume_overrides = ?, updated_at = ? WHERE id = ? RETURNING *;
+
 -- name: SetAppRunning :one
 UPDATE apps SET running = ?, generation = generation + ?, updated_at = ? WHERE id = ? RETURNING *;
 

@@ -56,7 +56,7 @@ func (q *Queries) GetGithubUser(ctx context.Context, userID int64) (GithubUser, 
 }
 
 const listGithubApps = `-- name: ListGithubApps :many
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user, cpu_millis, pinned_image, deployed_by, github, github_state FROM apps WHERE github != '' ORDER BY id
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user, cpu_millis, volume_overrides, backup_key, pinned_image, deployed_by, github, github_state FROM apps WHERE github != '' ORDER BY id
 `
 
 func (q *Queries) ListGithubApps(ctx context.Context) ([]App, error) {
@@ -101,6 +101,8 @@ func (q *Queries) ListGithubApps(ctx context.Context) ([]App, error) {
 			&i.BindAuthorized,
 			&i.RunUser,
 			&i.CpuMillis,
+			&i.VolumeOverrides,
+			&i.BackupKey,
 			&i.PinnedImage,
 			&i.DeployedBy,
 			&i.Github,

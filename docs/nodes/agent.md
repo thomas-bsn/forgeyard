@@ -50,7 +50,7 @@ L'agent monte les volumes d'une app (un volume Docker nommé par app et par chem
 
 ## Sauvegardes
 
-À l'ordre `BackupJob` du server, l'agent lance restic dans un conteneur éphémère (sauvegarde, liste ou restauration dans un volume neuf), avec `pg_dump` / `pg_restore` pour une base postgres, et répond `BackupResult`. Voir [sauvegardes](../apps/backups.md).
+À l'ordre `BackupJob` du server, l'agent lance restic dans un conteneur éphémère (sauvegarde, liste ou restauration dans un volume neuf), avec `pg_dump` / `pg_restore` pour une base postgres, et répond `BackupResult`. Un volume restauré mis à la place de celui d'une app arrive dans `volume_overrides` de l'`AppSpec`. Voir [sauvegardes](../apps/backups.md).
 
 ## Mise à jour
 

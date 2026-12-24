@@ -53,6 +53,8 @@ Toutes les écritures sont en JSON. Les routes sont déclarées dans `internal/a
 | `POST /api/apps/{id}/versions/{version}/restore` | Revenir à une version |
 | `GET /api/apps/{id}/network` | Chemin d'une requête vérifié étape par étape, réseaux et ports de l'app |
 | `POST /api/apps/{id}/network/test` | Demander l'adresse de l'app depuis la machine de Forgeyard |
+| `GET /api/apps/{id}/backups` | Volumes d'une app hors projet : clé (`key`), volume Docker, taille, planning et restaurations |
+| `…/api/apps/{id}/backups/{key}…` | Mêmes routes que pour un volume de projet (ci-dessous), le volume étant nommé par sa clé |
 | `GET /api/apps/{id}/terminal` (WebSocket) | Shell dans le conteneur : binaire = frappes et sortie, texte = `resize` et `exit` |
 
 | `GET`, `POST /api/stacks` | Lister, créer un projet (`name`, `compose`, `env`, `nodeId` facultatif, admins seulement) ; un compose refusé répond 400 avec `errors: [{line, message}]` |

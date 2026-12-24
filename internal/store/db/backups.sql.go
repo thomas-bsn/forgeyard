@@ -7,16 +7,18 @@ package db
 
 import (
 	"context"
+	"database/sql"
 )
 
 const createBackupRestore = `-- name: CreateBackupRestore :one
-INSERT INTO backup_restores (policy_id, snapshot, volume, created_at) VALUES (?, ?, ?, ?) RETURNING id, policy_id, snapshot, volume, status, error, created_at
+INSERT INTO backup_restores (policy_id, snapshot, volume, node_id, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id, policy_id, snapshot, volume, status, error, created_at, node_id
 `
 
 type CreateBackupRestoreParams struct {
 	PolicyID  int64
 	Snapshot  string
 	Volume    string
+	NodeID    sql.NullInt64
 	CreatedAt int64
 }
 
@@ -25,6 +27,7 @@ func (q *Queries) CreateBackupRestore(ctx context.Context, arg CreateBackupResto
 		arg.PolicyID,
 		arg.Snapshot,
 		arg.Volume,
+		arg.NodeID,
 		arg.CreatedAt,
 	)
 	var i BackupRestore
@@ -36,6 +39,7 @@ func (q *Queries) CreateBackupRestore(ctx context.Context, arg CreateBackupResto
 		&i.Status,
 		&i.Error,
 		&i.CreatedAt,
+		&i.NodeID,
 	)
 	return i, err
 }
@@ -53,7 +57,7 @@ const deleteStackBackupPolicies = `-- name: DeleteStackBackupPolicies :exec
 DELETE FROM backup_policies WHERE stack_id = ?
 `
 
-func (q *Queries) DeleteStackBackupPolicies(ctx context.Context, stackID int64) error {
+func (q *Queries) DeleteStackBackupPolicies(ctx context.Context, stackID sql.NullInt64) error {
 	_, err := q.db.ExecContext(ctx, deleteStackBackupPolicies, stackID)
 	return err
 }
@@ -95,7 +99,7 @@ func (q *Queries) FinishBackupRun(ctx context.Context, arg FinishBackupRunParams
 }
 
 const getBackupPolicy = `-- name: GetBackupPolicy :one
-SELECT id, stack_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at FROM backup_policies WHERE id = ?
+SELECT id, stack_id, app_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at FROM backup_policies WHERE id = ?
 `
 
 func (q *Queries) GetBackupPolicy(ctx context.Context, id int64) (BackupPolicy, error) {
@@ -104,6 +108,7 @@ func (q *Queries) GetBackupPolicy(ctx context.Context, id int64) (BackupPolicy, 
 	err := row.Scan(
 		&i.ID,
 		&i.StackID,
+		&i.AppID,
 		&i.Volume,
 		&i.Schedule,
 		&i.Hour,
@@ -119,7 +124,7 @@ func (q *Queries) GetBackupPolicy(ctx context.Context, id int64) (BackupPolicy, 
 }
 
 const getBackupRestore = `-- name: GetBackupRestore :one
-SELECT id, policy_id, snapshot, volume, status, error, created_at FROM backup_restores WHERE id = ?
+SELECT id, policy_id, snapshot, volume, status, error, created_at, node_id FROM backup_restores WHERE id = ?
 `
 
 func (q *Queries) GetBackupRestore(ctx context.Context, id int64) (BackupRestore, error) {
@@ -133,12 +138,54 @@ func (q *Queries) GetBackupRestore(ctx context.Context, id int64) (BackupRestore
 		&i.Status,
 		&i.Error,
 		&i.CreatedAt,
+		&i.NodeID,
 	)
 	return i, err
 }
 
+const listAppBackupPolicies = `-- name: ListAppBackupPolicies :many
+SELECT id, stack_id, app_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at FROM backup_policies WHERE app_id = ? ORDER BY id
+`
+
+func (q *Queries) ListAppBackupPolicies(ctx context.Context, appID sql.NullInt64) ([]BackupPolicy, error) {
+	rows, err := q.db.QueryContext(ctx, listAppBackupPolicies, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BackupPolicy{}
+	for rows.Next() {
+		var i BackupPolicy
+		if err := rows.Scan(
+			&i.ID,
+			&i.StackID,
+			&i.AppID,
+			&i.Volume,
+			&i.Schedule,
+			&i.Hour,
+			&i.Keep,
+			&i.Enabled,
+			&i.LastRunAt,
+			&i.LastStatus,
+			&i.LastError,
+			&i.LastSnapshot,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBackupPolicies = `-- name: ListBackupPolicies :many
-SELECT id, stack_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at FROM backup_policies ORDER BY id
+SELECT id, stack_id, app_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at FROM backup_policies ORDER BY id
 `
 
 func (q *Queries) ListBackupPolicies(ctx context.Context) ([]BackupPolicy, error) {
@@ -153,6 +200,7 @@ func (q *Queries) ListBackupPolicies(ctx context.Context) ([]BackupPolicy, error
 		if err := rows.Scan(
 			&i.ID,
 			&i.StackID,
+			&i.AppID,
 			&i.Volume,
 			&i.Schedule,
 			&i.Hour,
@@ -178,7 +226,7 @@ func (q *Queries) ListBackupPolicies(ctx context.Context) ([]BackupPolicy, error
 }
 
 const listBackupRestores = `-- name: ListBackupRestores :many
-SELECT id, policy_id, snapshot, volume, status, error, created_at FROM backup_restores WHERE policy_id = ? ORDER BY id DESC LIMIT 10
+SELECT id, policy_id, snapshot, volume, status, error, created_at, node_id FROM backup_restores WHERE policy_id = ? ORDER BY id DESC LIMIT 10
 `
 
 func (q *Queries) ListBackupRestores(ctx context.Context, policyID int64) ([]BackupRestore, error) {
@@ -198,6 +246,7 @@ func (q *Queries) ListBackupRestores(ctx context.Context, policyID int64) ([]Bac
 			&i.Status,
 			&i.Error,
 			&i.CreatedAt,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -213,10 +262,10 @@ func (q *Queries) ListBackupRestores(ctx context.Context, policyID int64) ([]Bac
 }
 
 const listStackBackupPolicies = `-- name: ListStackBackupPolicies :many
-SELECT id, stack_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at FROM backup_policies WHERE stack_id = ? ORDER BY id
+SELECT id, stack_id, app_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at FROM backup_policies WHERE stack_id = ? ORDER BY id
 `
 
-func (q *Queries) ListStackBackupPolicies(ctx context.Context, stackID int64) ([]BackupPolicy, error) {
+func (q *Queries) ListStackBackupPolicies(ctx context.Context, stackID sql.NullInt64) ([]BackupPolicy, error) {
 	rows, err := q.db.QueryContext(ctx, listStackBackupPolicies, stackID)
 	if err != nil {
 		return nil, err
@@ -228,6 +277,7 @@ func (q *Queries) ListStackBackupPolicies(ctx context.Context, stackID int64) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.StackID,
+			&i.AppID,
 			&i.Volume,
 			&i.Schedule,
 			&i.Hour,
@@ -267,15 +317,16 @@ func (q *Queries) StartBackupRun(ctx context.Context, arg StartBackupRunParams) 
 }
 
 const upsertBackupPolicy = `-- name: UpsertBackupPolicy :one
-INSERT INTO backup_policies (stack_id, volume, schedule, hour, keep, enabled, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (stack_id, volume) DO UPDATE SET schedule = excluded.schedule, hour = excluded.hour,
+INSERT INTO backup_policies (stack_id, app_id, volume, schedule, hour, keep, enabled, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT DO UPDATE SET schedule = excluded.schedule, hour = excluded.hour,
     keep = excluded.keep, enabled = excluded.enabled
-RETURNING id, stack_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at
+RETURNING id, stack_id, app_id, volume, schedule, hour, keep, enabled, last_run_at, last_status, last_error, last_snapshot, created_at
 `
 
 type UpsertBackupPolicyParams struct {
-	StackID   int64
+	StackID   sql.NullInt64
+	AppID     sql.NullInt64
 	Volume    string
 	Schedule  string
 	Hour      int64
@@ -287,6 +338,7 @@ type UpsertBackupPolicyParams struct {
 func (q *Queries) UpsertBackupPolicy(ctx context.Context, arg UpsertBackupPolicyParams) (BackupPolicy, error) {
 	row := q.db.QueryRowContext(ctx, upsertBackupPolicy,
 		arg.StackID,
+		arg.AppID,
 		arg.Volume,
 		arg.Schedule,
 		arg.Hour,
@@ -298,6 +350,7 @@ func (q *Queries) UpsertBackupPolicy(ctx context.Context, arg UpsertBackupPolicy
 	err := row.Scan(
 		&i.ID,
 		&i.StackID,
+		&i.AppID,
 		&i.Volume,
 		&i.Schedule,
 		&i.Hour,
