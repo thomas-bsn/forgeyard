@@ -10,16 +10,25 @@ import (
 )
 
 const addGithubDelivery = `-- name: AddGithubDelivery :execrows
-INSERT OR IGNORE INTO github_deliveries (id, received_at) VALUES (?, ?)
+INSERT INTO github_deliveries (id, received_at, event, body) VALUES (?, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET received_at = excluded.received_at WHERE github_deliveries.event != ''
 `
 
 type AddGithubDeliveryParams struct {
 	ID         string
 	ReceivedAt int64
+	Event      string
+	Body       string
 }
 
+// Nothing when it was already handled; one that never was may be sent again.
 func (q *Queries) AddGithubDelivery(ctx context.Context, arg AddGithubDeliveryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, addGithubDelivery, arg.ID, arg.ReceivedAt)
+	result, err := q.db.ExecContext(ctx, addGithubDelivery,
+		arg.ID,
+		arg.ReceivedAt,
+		arg.Event,
+		arg.Body,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -53,6 +62,15 @@ func (q *Queries) GetGithubUser(ctx context.Context, userID int64) (GithubUser, 
 	var i GithubUser
 	err := row.Scan(&i.UserID, &i.Login, &i.TokenSealed)
 	return i, err
+}
+
+const githubDeliveryHandled = `-- name: GithubDeliveryHandled :exec
+UPDATE github_deliveries SET event = '', body = '' WHERE id = ?
+`
+
+func (q *Queries) GithubDeliveryHandled(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, githubDeliveryHandled, id)
+	return err
 }
 
 const listGithubApps = `-- name: ListGithubApps :many
@@ -107,6 +125,38 @@ func (q *Queries) ListGithubApps(ctx context.Context) ([]App, error) {
 			&i.DeployedBy,
 			&i.Github,
 			&i.GithubState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGithubDeliveriesToHandle = `-- name: ListGithubDeliveriesToHandle :many
+SELECT id, received_at, event, body FROM github_deliveries WHERE event != '' ORDER BY received_at
+`
+
+func (q *Queries) ListGithubDeliveriesToHandle(ctx context.Context) ([]GithubDelivery, error) {
+	rows, err := q.db.QueryContext(ctx, listGithubDeliveriesToHandle)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GithubDelivery{}
+	for rows.Next() {
+		var i GithubDelivery
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceivedAt,
+			&i.Event,
+			&i.Body,
 		); err != nil {
 			return nil, err
 		}
@@ -176,6 +226,7 @@ func (q *Queries) SetAppGithub(ctx context.Context, arg SetAppGithubParams) (int
 const setAppGithubState = `-- name: SetAppGithubState :execrows
 UPDATE apps SET github_state = ?1 WHERE id = ?2 AND generation = ?3 AND github != ''
   AND (github_state != ?1 OR ?1 = 'pending')
+  AND (github_state != 'success' OR ?1 != 'failure')
 `
 
 type SetAppGithubStateParams struct {
@@ -184,6 +235,7 @@ type SetAppGithubStateParams struct {
 	Generation int64
 }
 
+// A commit that went online stays deployed, whatever happens to its containers later.
 func (q *Queries) SetAppGithubState(ctx context.Context, arg SetAppGithubStateParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAppGithubState, arg.State, arg.ID, arg.Generation)
 	if err != nil {

@@ -71,6 +71,10 @@ type AppEvent struct {
 	ActorID sql.NullInt64
 }
 
+type AppID struct {
+	Last int64
+}
+
 type AppLogo struct {
 	AppID       int64
 	ContentType string
@@ -166,6 +170,8 @@ type ContainerEvent struct {
 type GithubDelivery struct {
 	ID         string
 	ReceivedAt int64
+	Event      string
+	Body       string
 }
 
 type GithubUser struct {

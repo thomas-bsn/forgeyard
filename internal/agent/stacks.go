@@ -108,6 +108,10 @@ func dependencyReady(d *agentpb.Dependency, ct *docker.Container) (ready bool, w
 func (r *Reconciler) waitFor(ctx context.Context, app *agentpb.AppSpec) (waitState, error) {
 	var waiting []string
 	for _, d := range app.GetStack().GetDependsOn() {
+		if r.pending[d.GetAppId()] {
+			waiting = append(waiting, "attend le démarrage de "+d.GetService()) // of its next version
+			continue
+		}
 		var ct *docker.Container
 		c, err := r.dc.Inspect(ctx, containerName(d.GetAppId()))
 		switch {

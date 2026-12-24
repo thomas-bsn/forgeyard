@@ -146,7 +146,7 @@ Les **volumes** gardent des dossiers du conteneur quand l'app est redéployée :
 
 ## Déploiement sans coupure
 
-Quand une app qui tourne change (redéploiement, nouvelle configuration), l'agent ne supprime pas l'ancien conteneur d'abord (sauf pour une app avec des volumes ou une sandbox, arrêtée puis relancée) :
+Quand une app qui tourne change (redéploiement, nouvelle configuration), l'agent ne supprime pas l'ancien conteneur d'abord (sauf pour une app avec des volumes ou une sandbox, arrêtée puis relancée une fois la nouvelle image sur le node) :
 
 1. il télécharge l'image pendant que l'ancien conteneur sert toujours ;
 2. il lance le nouveau à côté (état « Mise à jour sans coupure… ») et attend qu'il soit prêt : « healthy » si l'image a un `HEALTHCHECK`, sinon en marche depuis 5 secondes sans redémarrer (90 secondes au plus) ;
@@ -164,7 +164,7 @@ L'onglet **Versions** de la page d'une app liste les **10 dernières versions vr
 - **Ce qui compte comme version** : l'agent annonce une version quand le conteneur de la génération en cours est prêt (healthcheck « healthy », sinon 5 secondes de marche). Une modification dont le déploiement a échoué n'en est pas une, et relancer la même image avec la même configuration non plus. Une app déjà en place a sa première version dès que son agent est à jour ; un agent plus ancien n'en annonce aucune.
 - **Ce qui est gardé** : la source, l'image exacte (`nginx@sha256:…`, ou l'identifiant de l'image construite), le port, la mémoire, le CPU réservé, les chemins des volumes, la demande de GPU, l'utilisateur du conteneur et les variables, chiffrées comme celles de l'app (table `app_versions`).
 - **Image publiée** : c'est l'empreinte de l'époque qui est relancée, même si le tag (`:latest`) a changé. Elle est gardée ensuite, au démarrage comme à la modification du reste de la configuration ; **Redéployer**, ou changer d'image, reprend le tag. Si le registre a supprimé cette image et que le node ne l'a plus, le déploiement échoue avec son erreur.
-- **Dockerfile** : l'image déjà construite est réutilisée si elle est encore sur le node, sinon elle est reconstruite, et le résultat peut différer (image de base, paquets, code téléchargé). Comme l'agent supprime l'image d'un Dockerfile remplacé, revenir à un **autre** Dockerfile reconstruit presque toujours.
+- **Dockerfile** : l'image déjà construite est réutilisée si elle est encore sur le node, sinon elle est reconstruite, et le résultat peut différer (image de base, paquets, code téléchargé). L'agent garde les images des **2 dernières versions remplacées** de chaque app (Dockerfile ou GitHub), sous les noms `forgeyard/<app>:previous-1` et `previous-2` : y revenir est immédiat. Les plus anciennes sont supprimées, et toutes le sont avec l'app.
 - **GitHub** : pareil, depuis le commit de la version. Si GitHub ne donne plus accès au dépôt, seule une image encore sur le node peut revenir.
 - **Volumes** : leurs données ne reviennent jamais en arrière, la confirmation le dit. Seule la liste des chemins gardés est celle de la version.
 - **Variables** : celles de la version sont rétablies. La confirmation donne les **noms** de celles qui changent, reviennent ou disparaissent, jamais les valeurs. Après un transfert, le nouveau propriétaire peut aussi rétablir les anciennes versions, donc leurs variables.

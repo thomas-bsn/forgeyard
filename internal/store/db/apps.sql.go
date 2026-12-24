@@ -63,8 +63,8 @@ func (q *Queries) CountAppsByNode(ctx context.Context) ([]CountAppsByNodeRow, er
 }
 
 const createApp = `-- name: CreateApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, github, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, run_user, deployed_by, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO apps (id, name, owner_id, node_id, kind, image, dockerfile, github, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, run_user, deployed_by, created_at, updated_at)
+VALUES ((SELECT last + 1 FROM app_ids), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user, cpu_millis, volume_overrides, backup_key, pinned_image, deployed_by, github, github_state
 `
 

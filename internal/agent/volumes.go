@@ -40,7 +40,7 @@ func volumeMounts(app *agentpb.AppSpec) []map[string]any {
 	return out
 }
 
-// dropAppData removes a deleted app's containers, if still there, then its volumes.
+// dropAppData removes a deleted app's containers, if still there, then its volumes and the images built for it.
 func dropAppData(ctx context.Context, dc *docker.Client, appID int64) error {
 	id := strconv.FormatInt(appID, 10)
 	for _, name := range []string{containerName(appID), containerName(appID) + "-next"} {
@@ -56,7 +56,7 @@ func dropAppData(ctx context.Context, dc *docker.Client, appID int64) error {
 	for _, v := range vols {
 		names = append(names, v.Name)
 	}
-	var errs []error
+	errs := []error{dropAppImages(ctx, dc, appID)}
 	for _, n := range names {
 		errs = append(errs, dc.RemoveVolume(ctx, n)) // one in use, by a backup, must not keep the others
 	}

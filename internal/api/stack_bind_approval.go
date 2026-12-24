@@ -170,6 +170,9 @@ func (s *Server) approveStackBindRequest(ctx context.Context, r *http.Request, r
 		}
 	}
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
+		if e := checkMayStart(ctx, q, st.OwnerID); e != nil {
+			return e
+		}
 		for _, a := range apps {
 			if _, e := q.SetAppRunning(ctx, db.SetAppRunningParams{ID: a.ID, Running: 1, UpdatedAt: time.Now().Unix()}); e != nil {
 				return e

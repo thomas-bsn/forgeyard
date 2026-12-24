@@ -127,6 +127,16 @@ func sameComposeBindMounts(a, b *compose.Stack) bool {
 	return maps.Equal(mounts(a), mounts(b))
 }
 
+// serviceUser is who a compose file runs one of its services as.
+func serviceUser(st *compose.Stack, service string) string {
+	for _, svc := range st.Services {
+		if svc.Name == service {
+			return svc.User
+		}
+	}
+	return ""
+}
+
 func lastPathPart(image string) string {
 	if i := strings.LastIndex(image, "/"); i >= 0 {
 		return image[i+1:]
@@ -710,7 +720,10 @@ func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
 			if !svc.Public {
 				continue
 			}
-			svc.RunAs, svc.BindAccess = "", nil
+			if len(svc.BindMounts) > 0 {
+				svc.Error = "" // an agent's error may name the host folder
+			}
+			svc.RunAs, svc.BindAccess, svc.BindMounts = "", nil, nil
 			services = append(services, svc)
 			if svc.Kind == kindWeb && svc.URL != "" {
 				url = svc.URL
@@ -962,7 +975,10 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	var node db.Node
 	var created []db.App
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
-		var err error
+		err := checkMayStart(ctx, q, user.ID)
+		if err != nil {
+			return err
+		}
 		if node, err = s.placeOn(ctx, q, candidates, plannedReservation(want)); err != nil {
 			return err
 		}
@@ -980,7 +996,7 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
-	if writeCapacityError(w, err) {
+	if writeSuspended(w, err) || writeCapacityError(w, err) {
 		return
 	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
@@ -1124,6 +1140,20 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 		writeError(w, http.StatusBadRequest, "modifier les bind mounts d'un projet nécessite une nouvelle demande approuvée par le superadmin")
 		return
 	}
+	// The user of a service with host folders decides what it can do there: not for a contributor to change.
+	for _, a := range apps {
+		if len(appBinds(a)) == 0 || serviceUser(oldCompose, a.Service) == serviceUser(parsed, a.Service) {
+			continue
+		}
+		if ok, err := s.can(ctx, currentUser(r), stackResource(st), actGrantHost); err != nil {
+			s.internalError(w, r, err)
+			return
+		} else if !ok {
+			writeError(w, http.StatusForbidden, errRole)
+			return
+		}
+		break
+	}
 	var existing []stackApp
 	own := map[string]bool{}
 	for _, a := range apps {
@@ -1174,6 +1204,11 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 	user := currentUser(r)
 	var created []db.App
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
+		if len(plan.Create)+len(plan.Update) > 0 { // what changes starts
+			if err := checkMayStart(ctx, q, st.OwnerID); err != nil {
+				return err
+			}
+		}
 		current, err := q.ListStackApps(ctx, st.ID)
 		if err != nil {
 			return err
@@ -1209,7 +1244,7 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 		}
 		return nil
 	})
-	if writeCapacityError(w, err) {
+	if writeSuspended(w, err) || writeCapacityError(w, err) {
 		return
 	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
@@ -1266,15 +1301,6 @@ func (s *Server) handleStackAction(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		owner, err := s.store.GetUserByID(ctx, st.OwnerID)
-		if err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-		if owner.AppsSuspended != 0 {
-			writeError(w, http.StatusForbidden, errSuspended)
-			return
-		}
 		params.Running, params.Generation = 1, 1
 	case "stop":
 		params.Running, params.Generation = 0, 0
@@ -1282,7 +1308,18 @@ func (s *Server) handleStackAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "action inconnue")
 		return
 	}
-	if err := s.store.SetStackRunning(ctx, params); err != nil {
+	err := s.store.InTx(ctx, func(q *db.Queries) error {
+		if params.Running == 1 {
+			if err := checkMayStart(ctx, q, st.OwnerID); err != nil {
+				return err
+			}
+		}
+		return q.SetStackRunning(ctx, params)
+	})
+	if writeSuspended(w, err) {
+		return
+	}
+	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}

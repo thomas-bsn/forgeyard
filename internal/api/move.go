@@ -70,7 +70,7 @@ func (s *Server) handleMoveApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errAgentUser)
 		return
 	}
-	if s.agentIgnoresGithub(target.ID, a.Github) {
+	if a.Github != "" && s.agentIgnoresGithub(target.ID) {
 		writeError(w, http.StatusConflict, errAgentGithub)
 		return
 	}

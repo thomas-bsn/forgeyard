@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -708,6 +709,97 @@ func TestGithubWebhookLimits(t *testing.T) {
 	}
 	if code := deliver(t, s.base, hookSecret, "", "push", pushOf("main")); code != http.StatusBadRequest {
 		t.Errorf("without a delivery number: %d", code)
+	}
+}
+
+// Unfinished bodies from anyone, big or small, do not keep a signed push out.
+func TestGithubWebhookUnfinishedBodies(t *testing.T) {
+	s := setupGithub(t)
+	for i := range 40 {
+		length := githubMaxDelivery
+		if i%2 == 0 {
+			length = 1000
+		}
+		conn, err := net.Dial("tcp", strings.TrimPrefix(s.base, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fmt.Fprintf(conn, "POST /api/github/webhook HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nX-Hub-Signature-256: sha256=%s\r\nContent-Length: %d\r\n\r\n{", strings.Repeat("0", 64), length)
+	}
+	time.Sleep(200 * time.Millisecond) // let the server start reading them
+	if code := deliver(t, s.base, hookSecret, "d1", "push", pushOf("main")); code != http.StatusAccepted {
+		t.Fatalf("a signed push: %d", code)
+	}
+}
+
+// A delivery the server accepted but never handled is handled at its next start, or when GitHub sends it again.
+func TestGithubDeliveryNotHandled(t *testing.T) {
+	s := setupGithub(t)
+	app, _, first := s.create(t)
+	body, _ := json.Marshal(pushOf("main"))
+	lose := func(id string) {
+		t.Helper()
+		if _, err := s.server.store.AddGithubDelivery(t.Context(), db.AddGithubDeliveryParams{ID: id, ReceivedAt: time.Now().Unix(), Event: "push", Body: string(body)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lose("lost1")
+	s.gh.head("acme/shop/main", "bbbbbbbbbb")
+	s.server.GithubDeliveries(t.Context())
+	if spec := s.node.lastSpec(t, app.ID, generation(first.GetGeneration()+1)); !strings.HasSuffix(spec.GetGithub().GetTarballUrl(), "/bbbbbbbbbb") {
+		t.Fatalf("at the next start: %v", spec)
+	}
+	lose("lost2")
+	s.gh.head("acme/shop/main", "dddddddddd")
+	deliver(t, s.base, hookSecret, "lost2", "push", pushOf("main"))
+	if spec := s.node.lastSpec(t, app.ID, generation(first.GetGeneration()+2)); !strings.HasSuffix(spec.GetGithub().GetTarballUrl(), "/dddddddddd") {
+		t.Fatalf("sent again: %v", spec)
+	}
+	for range 100 {
+		if left, err := s.server.store.ListGithubDeliveriesToHandle(t.Context()); err != nil {
+			t.Fatal(err)
+		} else if len(left) == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("deliveries still to handle")
+}
+
+// Once its generation is online, a commit stays deployed on GitHub: a later error is not the deployment's.
+func TestGithubStatusIsFinalOnceOnline(t *testing.T) {
+	s := setupGithub(t)
+	app, base, first := s.create(t)
+	s.node.online(t, s.lea, base, first, "sha256:111", count(1))
+	s.gh.waitStatuses(t, "aa pending", "aa success")
+	s.node.stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_AppStatuses{AppStatuses: &agentpb.AppStatuses{Apps: []*agentpb.AppStatus{
+		{AppId: app.ID, State: "running", Error: "docker is busy", ErrorGeneration: first.GetGeneration()}}}}})
+	time.Sleep(300 * time.Millisecond)
+	s.gh.waitStatuses(t, "aa pending", "aa success")
+	var events []appEventResponse
+	if get(t, s.lea, base+"/events", &events); strings.Contains(fmt.Sprint(events), "Échec du déploiement") {
+		t.Fatalf("events: %+v", events)
+	}
+}
+
+// After the GitHub App is installed again or the repository transferred, pushes come from another
+// installation: the app says it, once, and does not deploy.
+func TestGithubPushFromAnotherInstallation(t *testing.T) {
+	s := setupGithub(t)
+	_, base, _ := s.create(t)
+	s.gh.head("acme/shop/main", "bbbbbbbbbb")
+	moved := pushOf("main")
+	moved["installation"] = map[string]any{"id": 2}
+	deliver(t, s.base, hookSecret, "m1", "push", moved)
+	waitEvent(t, s.lea, base, "l'app GitHub a été réinstallée")
+	deliver(t, s.base, hookSecret, "m2", "push", moved)
+	time.Sleep(300 * time.Millisecond)
+	var events []appEventResponse
+	var now appResponse
+	get(t, s.lea, base+"/events", &events)
+	if get(t, s.lea, base, &now); now.GitHub.Commit != "aaaaaaaaaa" || strings.Count(fmt.Sprint(events), "réinstallée") != 1 {
+		t.Fatalf("%+v %+v", now.GitHub, events)
 	}
 }
 

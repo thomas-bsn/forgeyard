@@ -96,10 +96,10 @@ type Server struct {
 	// backupMu runs one backup job at a time: restic's pruning locks the repository.
 	backupMu sync.Mutex
 
-	githubTokens     map[githubTokenKey]github.RepoToken // under mu
-	githubDeliveries chan struct{}                       // bounds the webhook bodies held in memory
-	githubUserMu     sync.Mutex                          // one refresh of a user's token at a time
-	githubStatusMu   sync.Mutex                          // keeps commit statuses in order
+	githubTokens    map[githubTokenKey]github.RepoToken // under mu
+	githubBigBodies chan struct{}                       // bounds the big webhook bodies held in memory
+	githubUserMu    sync.Mutex                          // one refresh of a user's token at a time
+	githubStatusMu  sync.Mutex                          // keeps commit statuses in order
 }
 
 // NewServer returns a Server. setupToken must be non-empty while the setup wizard has not been completed.
@@ -131,7 +131,7 @@ func NewServer(d Deps, setupToken string) *Server {
 		agentUpdateTried: make(map[int64]time.Time),
 		github:           github.NewClient(),
 		githubTokens:     make(map[githubTokenKey]github.RepoToken),
-		githubDeliveries: make(chan struct{}, 4),
+		githubBigBodies:  make(chan struct{}, 4),
 
 		newDNSProvider: dns.New,
 		lookupHost:     net.DefaultResolver.LookupHost,

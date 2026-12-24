@@ -51,8 +51,8 @@ DELETE FROM stacks WHERE id = ?;
 SELECT * FROM apps WHERE stack_id = ? ORDER BY id;
 
 -- name: CreateStackApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, port, env_sealed, memory_mb, cpu_millis, stack_id, service, service_spec, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO apps (id, name, owner_id, node_id, kind, image, port, env_sealed, memory_mb, cpu_millis, stack_id, service, service_spec, created_at, updated_at)
+VALUES ((SELECT last + 1 FROM app_ids), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateStackApp :one
