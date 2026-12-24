@@ -975,7 +975,10 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	var node db.Node
 	var created []db.App
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
-		var err error
+		err := checkMayStart(ctx, q, user.ID)
+		if err != nil {
+			return err
+		}
 		if node, err = s.placeOn(ctx, q, candidates, plannedReservation(want)); err != nil {
 			return err
 		}
@@ -993,7 +996,7 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
-	if writeCapacityError(w, err) {
+	if writeSuspended(w, err) || writeCapacityError(w, err) {
 		return
 	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
@@ -1201,6 +1204,11 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 	user := currentUser(r)
 	var created []db.App
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
+		if len(plan.Create)+len(plan.Update) > 0 { // what changes starts
+			if err := checkMayStart(ctx, q, st.OwnerID); err != nil {
+				return err
+			}
+		}
 		current, err := q.ListStackApps(ctx, st.ID)
 		if err != nil {
 			return err
@@ -1236,7 +1244,7 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request, st db.Stack
 		}
 		return nil
 	})
-	if writeCapacityError(w, err) {
+	if writeSuspended(w, err) || writeCapacityError(w, err) {
 		return
 	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
@@ -1293,15 +1301,6 @@ func (s *Server) handleStackAction(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		owner, err := s.store.GetUserByID(ctx, st.OwnerID)
-		if err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-		if owner.AppsSuspended != 0 {
-			writeError(w, http.StatusForbidden, errSuspended)
-			return
-		}
 		params.Running, params.Generation = 1, 1
 	case "stop":
 		params.Running, params.Generation = 0, 0
@@ -1309,7 +1308,18 @@ func (s *Server) handleStackAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "action inconnue")
 		return
 	}
-	if err := s.store.SetStackRunning(ctx, params); err != nil {
+	err := s.store.InTx(ctx, func(q *db.Queries) error {
+		if params.Running == 1 {
+			if err := checkMayStart(ctx, q, st.OwnerID); err != nil {
+				return err
+			}
+		}
+		return q.SetStackRunning(ctx, params)
+	})
+	if writeSuspended(w, err) {
+		return
+	}
+	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}

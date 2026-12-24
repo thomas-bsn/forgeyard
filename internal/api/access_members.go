@@ -241,6 +241,15 @@ func (s *Server) transferTarget(w http.ResponseWriter, r *http.Request, res reso
 	return target, true
 }
 
+// stopIfSuspended stops what was just given to a suspended account, whose other apps are already stopped.
+func stopIfSuspended(ctx context.Context, q *db.Queries, ownerID int64) error {
+	err := checkMayStart(ctx, q, ownerID)
+	if errors.Is(err, errOwnerSuspended) {
+		return q.StopAppsByOwner(ctx, db.StopAppsByOwnerParams{UpdatedAt: time.Now().Unix(), OwnerID: ownerID})
+	}
+	return err
+}
+
 // handleTransferApp gives a standalone app to another user. The former owner keeps no access: they can be
 // given a role again afterwards.
 func (s *Server) handleTransferApp(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +269,9 @@ func (s *Server) handleTransferApp(w http.ResponseWriter, r *http.Request) {
 		if err := q.SetAppOwner(r.Context(), db.SetAppOwnerParams{OwnerID: target.ID, UpdatedAt: time.Now().Unix(), ID: a.ID}); err != nil {
 			return err
 		}
+		if err := stopIfSuspended(r.Context(), q, target.ID); err != nil {
+			return err
+		}
 		_, err := q.RemoveResourceMember(r.Context(), db.RemoveResourceMemberParams{ResourceKind: "app", ResourceID: a.ID, UserID: target.ID})
 		return err
 	})
@@ -269,7 +281,10 @@ func (s *Server) handleTransferApp(w http.ResponseWriter, r *http.Request) {
 	}
 	s.appEventBy(a.ID, currentUser(r).ID, eventWarning, currentUser(r).DisplayName+" transfère l'app à "+target.DisplayName)
 	s.push(r.Context(), a.NodeID)
-	a.OwnerID = target.ID
+	if a, err = s.store.GetApp(r.Context(), a.ID); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	s.writeApp(w, r, http.StatusOK, a, false)
 }
 
@@ -291,6 +306,9 @@ func (s *Server) handleTransferStack(w http.ResponseWriter, r *http.Request) {
 		if err := q.SetStackAppsOwner(r.Context(), db.SetStackAppsOwnerParams{OwnerID: target.ID, UpdatedAt: now, StackID: st.ID}); err != nil {
 			return err
 		}
+		if err := stopIfSuspended(r.Context(), q, target.ID); err != nil {
+			return err
+		}
 		_, err := q.RemoveResourceMember(r.Context(), db.RemoveResourceMemberParams{ResourceKind: "stack", ResourceID: st.ID, UserID: target.ID})
 		return err
 	})
@@ -299,6 +317,7 @@ func (s *Server) handleTransferStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.eventsFor(r, stackResource(st), currentUser(r).DisplayName+" transfère le projet à "+target.DisplayName)
+	s.push(r.Context(), st.NodeID)
 	st.OwnerID = target.ID
 	s.listMembers(w, r, stackResource(st))
 }

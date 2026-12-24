@@ -240,6 +240,9 @@ func startRestored(ctx context.Context, q *db.Queries, a db.App) (db.App, error)
 	if len(appBinds(a)) > 0 && a.BindAuthorized == 0 {
 		return a, errBindRevoked // revoked meanwhile
 	}
+	if err := checkMayStart(ctx, q, a.OwnerID); err != nil {
+		return a, err
+	}
 	if err := q.ClearCrashSuspension(ctx, a.ID); err != nil {
 		return a, err
 	}

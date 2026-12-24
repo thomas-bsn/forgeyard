@@ -50,7 +50,7 @@ Les valeurs ne sont **plus renvoyées** par `GET /api/apps/{id}` ni `GET /api/st
 
 ## Transfert et suppression
 
-- Le transfert (`POST …/transfer`) donne l'app ou le projet, et ses services, à un autre compte actif. L'ancien propriétaire ne garde aucun accès. Les demandes de bind mounts en cours de l'ancien propriétaire ne sont pas déplacées.
+- Le transfert (`POST …/transfer`) donne l'app ou le projet, et ses services, à un autre compte actif. L'ancien propriétaire ne garde aucun accès. Donnée à un compte suspendu, l'app s'arrête. Les demandes de bind mounts en cours de l'ancien propriétaire ne sont pas déplacées.
 - Supprimer une app ou un projet supprime ses membres (déclencheurs SQL, quel que soit le chemin de suppression).
 - Ajouts, retraits, changements de rôle, transferts et affichages des variables sont inscrits dans les événements de l'app (`app_events.actor_id` garde l'auteur).
 

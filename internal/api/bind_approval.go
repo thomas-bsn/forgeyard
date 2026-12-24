@@ -232,6 +232,9 @@ func (s *Server) approveBindRequest(r *http.Request, row db.BindRequest) (result
 		if current.BindAuthorized == 0 {
 			return errBindRevoked
 		}
+		if e := checkMayStart(ctx, q, current.OwnerID); e != nil {
+			return e
+		}
 		if _, e := q.SetAppRunning(ctx, db.SetAppRunningParams{ID: app.ID, Running: 1, UpdatedAt: time.Now().Unix()}); e != nil {
 			return e
 		}

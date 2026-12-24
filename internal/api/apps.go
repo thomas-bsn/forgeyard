@@ -469,6 +469,26 @@ var (
 // errSuspended is shown when an admin suspended the apps of the app's owner.
 const errSuspended = "les apps de ce compte sont suspendues par un admin"
 
+var errOwnerSuspended = errors.New(errSuspended)
+
+// checkMayStart refuses to start the apps of a suspended account. It is called in the transaction that starts
+// them: an admin may suspend the account while a request waits for the DNS or GitHub.
+func checkMayStart(ctx context.Context, q *db.Queries, ownerID int64) error {
+	owner, err := q.GetUserByID(ctx, ownerID)
+	if err == nil && owner.AppsSuspended != 0 {
+		return errOwnerSuspended
+	}
+	return err
+}
+
+func writeSuspended(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, errOwnerSuspended) {
+		return false
+	}
+	writeError(w, http.StatusForbidden, errSuspended)
+	return true
+}
+
 // dnsProvider returns the configured DNS provider, or nil when records are not managed by Forgeyard.
 func (s *Server) dnsProvider(c dnsConfig) (dns.Provider, error) {
 	if c.Mode != "provider" {
@@ -905,7 +925,10 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	var node db.Node
 	var app db.App
 	err = s.store.InTx(ctx, func(q *db.Queries) error {
-		var err error
+		err := checkMayStart(ctx, q, currentUser(r).ID)
+		if err != nil {
+			return err
+		}
 		if node, err = s.placeOn(ctx, q, candidates, reservation{int64(in.MemoryMB), cpu}); err != nil {
 			return err
 		}
@@ -916,7 +939,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		})
 		return err
 	})
-	if writeCapacityError(w, err) {
+	if writeSuspended(w, err) || writeCapacityError(w, err) {
 		return
 	}
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
@@ -1110,7 +1133,7 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	if writeCapacityError(w, err) || writeGithubError(w, err) {
+	if writeSuspended(w, err) || writeCapacityError(w, err) || writeGithubError(w, err) {
 		return
 	}
 	if err != nil {
@@ -1194,6 +1217,9 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 			return errBindRevoked
 		}
 		if params.Running == 1 {
+			if err := checkMayStart(r.Context(), q, current.OwnerID); err != nil {
+				return err
+			}
 			pinned := current.PinnedImage
 			if action == "redeploy" {
 				pinned = "" // redeploying takes the latest image again
@@ -1209,7 +1235,7 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	if writeGithubError(w, err) {
+	if writeSuspended(w, err) || writeGithubError(w, err) {
 		return
 	}
 	if err != nil {
