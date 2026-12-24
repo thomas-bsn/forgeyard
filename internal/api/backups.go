@@ -787,6 +787,27 @@ func (s *Server) handleRunBackup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// volumeSnapshots asks the node for the snapshots of a volume, newest first; it answers the request when it
+// cannot.
+func (s *Server) volumeSnapshots(w http.ResponseWriter, r *http.Request, b backupSettings, o backupOwner, volume string) ([]*agentpb.Snapshot, bool) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	res, err := s.nodes.BackupJob(ctx, o.nodeID(), &agentpb.BackupJob{Op: "snapshots", Restic: b.restic(), Tag: o.tag(volume)})
+	if errors.Is(err, nodes.ErrOffline) {
+		writeError(w, http.StatusServiceUnavailable, o.offline())
+		return nil, false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return nil, false
+	}
+	if res.GetError() != "" {
+		writeError(w, http.StatusBadGateway, res.GetError())
+		return nil, false
+	}
+	return res.GetSnapshots(), true
+}
+
 // handleListSnapshots lists a volume's snapshots, newest first.
 func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -803,19 +824,8 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "le stockage des sauvegardes n'est pas configuré")
 		return
 	}
-	tctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	res, err := s.nodes.BackupJob(tctx, o.nodeID(), &agentpb.BackupJob{Op: "snapshots", Restic: b.restic(), Tag: o.tag(p.Volume)})
-	if errors.Is(err, nodes.ErrOffline) {
-		writeError(w, http.StatusServiceUnavailable, o.offline())
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	if res.GetError() != "" {
-		writeError(w, http.StatusBadGateway, res.GetError())
+	list, ok := s.volumeSnapshots(w, r, b, o, p.Volume)
+	if !ok {
 		return
 	}
 	type snapshot struct {
@@ -824,7 +834,7 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
 		SizeBytes int64  `json:"sizeBytes"`
 	}
 	out := []snapshot{}
-	for _, sn := range res.GetSnapshots() {
+	for _, sn := range list {
 		out = append(out, snapshot{ID: sn.GetId(), Time: sn.GetTime(), SizeBytes: sn.GetSizeBytes()})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -864,6 +874,17 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
+	// One repository holds every volume of the instance: the snapshot must be one of this volume's.
+	list, ok := s.volumeSnapshots(w, r, b, t.backupOwner, p.Volume)
+	if !ok {
+		return
+	}
+	list = slices.DeleteFunc(list, func(sn *agentpb.Snapshot) bool { return !strings.HasPrefix(sn.GetId(), in.Snapshot) })
+	if len(list) != 1 {
+		writeError(w, http.StatusNotFound, "ce volume n'a pas cette sauvegarde")
+		return
+	}
+	in.Snapshot = list[0].GetId()
 	volume, labels := t.restoreVolume(p.Volume)
 	rs, err := s.store.CreateBackupRestore(ctx, db.CreateBackupRestoreParams{PolicyID: p.ID, Snapshot: in.Snapshot, Volume: volume, NodeID: nullInt(t.nodeID()), CreatedAt: time.Now().Unix()})
 	if err != nil {

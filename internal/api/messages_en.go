@@ -178,6 +178,7 @@ var messagesEN = map[string]string{
 	"cette installation ne contient pas d'agent local (Forgeyard ne tourne pas avec docker compose)":   "this installation has no local agent (Forgeyard does not run with docker compose)",
 	"cette machine est déjà un node":                                                                   "this machine is already a node",
 	"cette machine n'est pas en ligne : choisissez-en une autre":                                       "this machine is not online: choose another one",
+	"ce volume n'a pas cette sauvegarde":                                                               "this volume does not have this backup",
 	"cette restauration n'a pas abouti":                                                                "this restore did not succeed",
 	"chaque bind mount Compose doit préciser des chemins absolus":                                      "each Compose bind mount must give absolute paths",
 	"choisissez le node cible":                                                                         "choose the target node",

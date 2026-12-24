@@ -38,6 +38,23 @@ func (f *fakeAgent) answer(res *agentpb.BackupResult) {
 	f.stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_BackupResult{BackupResult: res}})
 }
 
+// restore asks for a restore, the node listing these snapshots under the volume's tag.
+func (f *fakeAgent) restore(t *testing.T, c *http.Client, volURL, snapshot, tag string, listed ...string) int {
+	t.Helper()
+	code := make(chan int, 1)
+	go func() { code <- post(t, c, volURL+"/restore", map[string]any{"snapshot": snapshot}).StatusCode }()
+	job := f.backupJob(t)
+	if job.GetOp() != "snapshots" || job.GetTag() != tag {
+		t.Errorf("restoring without looking for the snapshot among the volume's: %s %s", job.GetOp(), job.GetTag())
+	}
+	res := &agentpb.BackupResult{Id: job.GetId()}
+	for _, id := range listed {
+		res.Snapshots = append(res.Snapshots, &agentpb.Snapshot{Id: id})
+	}
+	f.answer(res)
+	return <-code
+}
+
 // readAppVolumes decodes into a fresh list: an omitted field must not keep its previous value.
 func readAppVolumes(t *testing.T, c *http.Client, appURL string) []stackVolumeInfo {
 	t.Helper()
@@ -107,7 +124,7 @@ func TestAppBackupRestoreAndUse(t *testing.T) {
 		t.Fatalf("policies: %+v", vols)
 	}
 
-	if code := postJSON(t, admin, volURL+"/restore", map[string]any{"snapshot": snapshot}, nil); code != http.StatusAccepted {
+	if code := fa.restore(t, admin, volURL, snapshot, tag, snapshot); code != http.StatusAccepted {
 		t.Fatalf("restore: %d", code)
 	}
 	job = fa.backupJob(t)
@@ -163,6 +180,42 @@ func TestAppBackupRestoreAndUse(t *testing.T) {
 	}
 	if job = fb.backupJob(t); job.GetTag() != tag || job.GetVolume() == restored {
 		t.Fatalf("job on the new node: %+v", job)
+	}
+}
+
+// Every volume of the instance is in one repository: a snapshot's ID, which a viewer of another app sees,
+// must not restore that app's data into one's own.
+func TestRestoreRefusesTheSnapshotsOfOthers(t *testing.T) {
+	base, server, _, fa := setupAppBackups(t, withAppBackups)
+	lea, _ := loginAs(t, base, "lea", server)
+	var app appResponse
+	postJSON(t, lea, base+"/api/apps", appInput{Name: "files", Image: "nginx", Port: 80, Volumes: []string{"/data"}}, &app)
+	var st stackResponse
+	postJSON(t, lea, base+"/api/stacks", stackInput{Name: "proj", Compose: "services:\n  db: { image: redis, volumes: [data:/data] }\nvolumes:\n  data:\n"}, &st)
+	stored, err := server.store.GetApp(t.Context(), app.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mine, twin, theirs = "0123456789abcdef", "0123456799999999", "fedcba9876543210"
+	for name, c := range map[string]struct{ url, tag string }{
+		"app":     {base + "/api/apps/" + itoa(app.ID) + "/backups/" + readAppVolumes(t, lea, base+"/api/apps/"+itoa(app.ID))[0].Key, backupOwner{App: stored}.tag("/data")},
+		"project": {base + "/api/stacks/" + itoa(st.ID) + "/backups/data", "stack-" + itoa(st.ID) + "-data"},
+	} {
+		putJSON(t, lea, c.url, dailyPolicy, nil)
+		if code := fa.restore(t, lea, c.url, theirs, c.tag, mine, twin); code != http.StatusNotFound {
+			t.Errorf("%s: someone else's snapshot: %d", name, code)
+		}
+		if code := fa.restore(t, lea, c.url, "01234567", c.tag, mine, twin); code != http.StatusNotFound {
+			t.Errorf("%s: an ambiguous snapshot: %d", name, code)
+		}
+		if code := fa.restore(t, lea, c.url, mine[:10], c.tag, mine, twin); code != http.StatusAccepted {
+			t.Errorf("%s: its own snapshot: %d", name, code)
+		}
+		if job := fa.backupJob(t); job.GetOp() != "restore" || job.GetSnapshot() != mine {
+			t.Errorf("%s: restored %s %s", name, job.GetOp(), job.GetSnapshot())
+		} else {
+			fa.answer(&agentpb.BackupResult{Id: job.GetId()})
+		}
 	}
 }
 
