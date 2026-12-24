@@ -1,6 +1,6 @@
 # Demandes de création avec bind mounts
 
-Conception validée à l'issue de l'entretien et de la confirmation de la synthèse finale. Cette fonctionnalité n'est pas encore implémentée.
+Conception de la fonctionnalité, livrée.
 
 ## Décisions confirmées
 

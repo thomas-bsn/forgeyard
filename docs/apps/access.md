@@ -15,6 +15,7 @@ Une app ou un projet a un **propriétaire** (`owner_id`) et, en plus, des **memb
 | supprimer, renommer, publier sur le profil, déplacer | | | oui |
 | restaurer une sauvegarde, shell (terminal, SSH, SFTP) | | | oui |
 | gérer les membres, transférer la propriété | | | oui |
+| choisir ou changer le dépôt [GitHub](github.md) dont l'app est construite | | | oui, avec un compte GitHub connecté qui lit ce dépôt |
 | changer bind mounts, GPU ou node | | | oui, par la demande approuvée par le superadmin |
 | changer l'utilisateur d'une app ou d'un service de projet qui a des dossiers de l'hôte | | | oui |
 
