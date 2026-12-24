@@ -15,7 +15,7 @@ import (
 )
 
 // reconnectWithUser opens a new stream for the node, as an agent that applies the user of an app.
-func (f *fakeAgent) reconnectWithUser(t *testing.T, hostname string) {
+func (f *fakeAgent) reconnectWithUser(t *testing.T, hostname string, hello ...func(*agentpb.Hello)) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(metadata.AppendToOutgoingContext(context.Background(), version.AppUserFeature, "1"))
 	t.Cleanup(cancel)
@@ -23,7 +23,11 @@ func (f *fakeAgent) reconnectWithUser(t *testing.T, hostname string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_Hello{Hello: &agentpb.Hello{BindMounts: true, Info: &agentpb.NodeInfo{Hostname: hostname, Cpus: 2}}}}); err != nil {
+	h := &agentpb.Hello{BindMounts: true, Info: &agentpb.NodeInfo{Hostname: hostname, Cpus: 2}}
+	for _, f := range hello {
+		f(h)
+	}
+	if err := stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_Hello{Hello: h}}); err != nil {
 		t.Fatal(err)
 	}
 	if msg, err := stream.Recv(); err != nil || msg.GetWelcome() == nil {

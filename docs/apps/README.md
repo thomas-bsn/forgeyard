@@ -141,7 +141,8 @@ Les **volumes** gardent des dossiers du conteneur quand l'app est redéployée :
 - Une app avec des volumes est **arrêtée puis relancée** à chaque redéploiement : deux versions ne doivent pas écrire les mêmes fichiers (deux PostgreSQL sur les mêmes données se corrompent). Quelques secondes de coupure, donc.
 - La page de l'app montre chaque volume et sa taille (mesurée par l'agent environ une fois par minute).
 - Les volumes ne sont supprimés qu'avec l'app, sur ordre explicite du server (pas quand un conteneur disparaît pour une autre raison : un changement de node ou un état mal reçu ne détruit pas de données). Une sandbox a déjà son `/root` gardé.
-- Pas encore : copie des données lors d'un changement de node, sauvegardes (elles existent pour les volumes des [projets](backups.md)).
+- **Sauvegardes** : onglet **Volumes et sauvegardes** de l'app, vers le stockage S3 de l'instance ([sauvegardes](backups.md)).
+- Pas encore : copie des données lors d'un changement de node.
 
 ## Déploiement sans coupure
 

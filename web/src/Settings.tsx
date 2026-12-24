@@ -412,7 +412,7 @@ function BackupsPanel() {
       <section className="panel">
         <h2>{t('Ce qui est sauvegardé')}</h2>
         <p className="muted">
-          {t('Les volumes nommés des projets, volume par volume, depuis la page du projet (onglet Volumes et sauvegardes) : tous les jours ou toutes les heures, en gardant les N dernières. Un volume utilisé par un service marqué')} <span className="mono">x-forgeyard: {'{ backup: { type: postgres } }'}</span>{' '}
+          {t('Les volumes des projets et des apps, volume par volume, depuis leur page (onglet Volumes et sauvegardes) : tous les jours ou toutes les heures, en gardant les N dernières. Le volume d’une app postgres (image officielle) ou d’un service marqué')} <span className="mono">x-forgeyard: {'{ backup: { type: postgres } }'}</span>{' '}
           {t('est sauvegardé avec pg_dump, une copie cohérente de la base. Une restauration va toujours dans un volume neuf.')}
         </p>
       </section>

@@ -400,7 +400,8 @@ func (s *Server) stackSpecs(ctx context.Context, apps []db.App) (map[int64]*agen
 // stackVolumeInfo is a named volume of a stack.
 type stackVolumeInfo struct {
 	Name      string   `json:"name"`
-	Docker    string   `json:"docker"` // the Docker volume on the node
+	Key       string   `json:"key,omitempty"` // names it in the backup routes when its name cannot: a path
+	Docker    string   `json:"docker"`        // the Docker volume on the node
 	SizeBytes int64    `json:"sizeBytes"`
 	Services  []string `json:"services"`
 	// Postgres: a service of type postgres uses it: it is backed up with pg_dump.
@@ -555,7 +556,7 @@ func (s *Server) describeStack(ctx context.Context, r *http.Request, st db.Stack
 	}
 	resp.State = stackState(resp.Services)
 
-	policies, err := s.store.ListStackBackupPolicies(ctx, st.ID)
+	policies, err := s.store.ListStackBackupPolicies(ctx, nullInt(st.ID))
 	if err != nil {
 		return resp, err
 	}
@@ -1335,7 +1336,7 @@ func (s *Server) removeStack(ctx context.Context, st db.Stack, volumes bool) err
 			return err
 		}
 	}
-	if err := s.store.DeleteStackBackupPolicies(ctx, st.ID); err != nil {
+	if err := s.store.DeleteStackBackupPolicies(ctx, nullInt(st.ID)); err != nil {
 		return err
 	}
 	if err := s.store.DeleteStack(ctx, st.ID); err != nil {

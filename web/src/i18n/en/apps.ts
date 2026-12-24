@@ -479,6 +479,7 @@ export default {
   "Aucun volume : déclarez-en sous volumes: et montez-les dans un service pour garder ses données.": "No volumes: declare some under volumes: and mount them in a service to keep its data.",
   "taille mesurée bientôt": "size measured soon",
   "base postgres : pg_dump": "postgres database: pg_dump",
+  "Copie des fichiers : une base de données qui tourne pendant la sauvegarde peut y être incohérente.": "File copy: a database running during the backup may be inconsistent in it.",
   "restauré": "restored",
   "Sauvegardes planifiées": "Scheduled backups",
   "vers le stockage de l’instance": "to the instance’s storage",
