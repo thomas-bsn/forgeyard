@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/thomas-bsn/forgeyard/internal/agentpb"
+	"github.com/thomas-bsn/forgeyard/internal/docker"
 )
 
 // Pulling and building take minutes: they are done aside, so that the reconciliation goes on and stops,
@@ -118,4 +122,90 @@ func (r *Reconciler) oneBuild(ctx context.Context, build func(ctx context.Contex
 		return fmt.Errorf("arrêtée après %d minutes", int(buildTimeout.Minutes()))
 	}
 	return err
+}
+
+// builtPrefix starts the name of the images a node builds: forgeyard/<app>:<what it is built from>.
+const builtPrefix = "forgeyard/"
+
+// labelImageApp is on the images built for an app, to delete them with it. It is not labelApp: containers
+// inherit the labels of their image.
+const labelImageApp = "forgeyard.image.app"
+
+func imageLabels(app *agentpb.AppSpec) map[string]string {
+	return map[string]string{labelImageApp: strconv.FormatInt(app.GetId(), 10)}
+}
+
+// previousTags name the images of the last two versions an app replaced, the latest first, so that going back
+// to them builds nothing.
+var previousTags = []string{"previous-1", "previous-2"}
+
+// retireImage keeps the image built for a version just replaced by app's, and deletes the app's older ones.
+// Pulled images are left alone.
+func (r *Reconciler) retireImage(ctx context.Context, old docker.Container, app *agentpb.AppSpec) {
+	if !strings.HasPrefix(old.Config.Image, builtPrefix) {
+		return
+	}
+	repo, _, _ := strings.Cut(old.Config.Image, ":")
+	id := func(ref string) string {
+		img, _ := r.dc.InspectImage(ctx, ref)
+		return img.ID // "" when it is not there
+	}
+	current := id(app.GetImage())
+	var kept []string
+	for _, v := range []string{id(old.Image), id(repo + ":" + previousTags[0]), id(repo + ":" + previousTags[1])} {
+		if v != "" && v != current && !slices.Contains(kept, v) {
+			kept = append(kept, v)
+		}
+	}
+	names := []string{app.GetImage()}
+	for i, v := range kept {
+		if i == len(previousTags) {
+			break
+		}
+		names = append(names, repo+":"+previousTags[i])
+		if err := r.dc.TagImage(ctx, v, names[i+1]); err != nil {
+			r.logger.Warn("keeping a replaced image failed", "app", app.GetName(), "err", err)
+			return
+		}
+	}
+	images, err := r.dc.ListImages(ctx, "reference", repo)
+	if err != nil {
+		r.logger.Warn("listing the built images failed", "app", app.GetName(), "err", err)
+		return
+	}
+	for _, img := range images {
+		for _, tag := range img.RepoTags {
+			if strings.HasPrefix(tag, repo+":") && !slices.Contains(names, tag) {
+				r.removeImage(ctx, tag)
+			}
+		}
+	}
+	if len(kept) > len(previousTags) { // it lost its last name just now
+		r.removeImage(ctx, kept[len(previousTags)])
+	}
+}
+
+func (r *Reconciler) removeImage(ctx context.Context, ref string) {
+	if err := r.dc.RemoveImage(ctx, ref); err != nil {
+		r.logger.Warn("removing a built image failed", "image", ref, "err", err)
+	}
+}
+
+// dropAppImages deletes the images built for a deleted app.
+func dropAppImages(ctx context.Context, dc *docker.Client, appID int64) error {
+	images, err := dc.ListImages(ctx, "label", labelImageApp+"="+strconv.FormatInt(appID, 10))
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, img := range images {
+		refs := slices.DeleteFunc(img.RepoTags, func(tag string) bool { return tag == "<none>:<none>" })
+		if len(refs) == 0 {
+			refs = []string{img.ID}
+		}
+		for _, ref := range refs {
+			errs = append(errs, dc.RemoveImage(ctx, ref))
+		}
+	}
+	return errors.Join(errs...)
 }

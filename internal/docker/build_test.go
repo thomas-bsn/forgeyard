@@ -29,14 +29,14 @@ func TestBuildAgainstDocker(t *testing.T) {
 	removeImage()
 	defer removeImage()
 
-	if err := c.Build(ctx, tag, "FROM alpine:3.21\nRUN echo built > /built\nCMD [\"cat\", \"/built\"]\n"); err != nil {
+	if err := c.Build(ctx, tag, "FROM alpine:3.21\nRUN echo built > /built\nCMD [\"cat\", \"/built\"]\n", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.call(ctx, http.MethodGet, "/images/"+tag+"/json", nil, nil); err != nil {
 		t.Fatalf("built image missing: %v", err)
 	}
 
-	err = c.Build(ctx, tag, "FROM alpine:3.21\nRUN echo about to fail && exit 3\n")
+	err = c.Build(ctx, tag, "FROM alpine:3.21\nRUN echo about to fail && exit 3\n", nil)
 	if err == nil || !strings.Contains(err.Error(), "about to fail") {
 		t.Fatalf("failed build: %v", err)
 	}

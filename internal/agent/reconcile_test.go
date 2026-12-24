@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,6 +24,7 @@ type nodeDocker struct {
 	mu         sync.Mutex
 	containers map[string]*docker.Container
 	images     map[string]string // tag → ID
+	apps       map[string]string // image ID → the app it was built for
 	fetching   map[string]chan struct{}
 	fetched    []string // every build and pull asked
 	cancelled  []string
@@ -30,7 +34,7 @@ type nodeDocker struct {
 
 func newNodeDocker(t *testing.T) (*nodeDocker, *Reconciler) {
 	t.Helper()
-	d := &nodeDocker{containers: map[string]*docker.Container{}, images: map[string]string{}, fetching: map[string]chan struct{}{}}
+	d := &nodeDocker{containers: map[string]*docker.Container{}, images: map[string]string{}, apps: map[string]string{}, fetching: map[string]chan struct{}{}}
 	return d, serveDocker(t, d)
 }
 
@@ -51,25 +55,41 @@ func (d *nodeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		d.fetch(w, r, image)
 	case r.URL.Path == "/images/json":
-		repo := strings.Trim(r.URL.Query().Get("filters"), `{}[]":`)
-		repo = strings.TrimPrefix(repo, `reference":["`)
-		type image struct{ RepoTags []string }
-		var out []image
-		for tag := range d.images {
-			if strings.HasPrefix(tag, repo+":") {
-				out = append(out, image{[]string{tag}})
+		var filters map[string][]string
+		json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters)
+		out := []docker.Image{}
+		for id, app := range d.apps {
+			img := docker.Image{ID: id}
+			for tag, of := range d.images {
+				if of == id && (filters["reference"] == nil || strings.HasPrefix(tag, filters["reference"][0]+":")) {
+					img.RepoTags = append(img.RepoTags, tag)
+				}
+			}
+			if len(img.RepoTags) > 0 || slices.Contains(filters["label"], labelImageApp+"="+app) {
+				out = append(out, img)
 			}
 		}
 		json.NewEncoder(w).Encode(out)
+	case path[0] == "images" && path[len(path)-1] == "tag":
+		d.images[r.URL.Query().Get("repo")+":"+r.URL.Query().Get("tag")] = path[1]
 	case path[0] == "images" && r.Method == http.MethodGet:
 		ref := strings.Join(path[1:len(path)-1], "/")
-		if id := d.images[ref]; id != "" {
+		id := d.images[ref]
+		if _, ok := d.apps[ref]; ok {
+			id = ref
+		}
+		if id != "" {
 			json.NewEncoder(w).Encode(map[string]string{"Id": id})
 			return
 		}
 		http.NotFound(w, r)
 	case path[0] == "images" && r.Method == http.MethodDelete:
-		delete(d.images, strings.Join(path[1:], "/"))
+		ref := strings.Join(path[1:], "/")
+		id := cmp.Or(d.images[ref], ref)
+		delete(d.images, ref)
+		if !slices.Contains(slices.Collect(maps.Values(d.images)), id) {
+			delete(d.apps, id)
+		}
 	case r.URL.Path == "/containers/json":
 		type summary struct{ Names []string }
 		out := []summary{}
@@ -125,7 +145,10 @@ func (d *nodeDocker) fetch(w http.ResponseWriter, r *http.Request, image string)
 	select {
 	case <-released:
 		d.mu.Lock()
-		d.images[image] = "sha256:" + image
+		id := fmt.Sprintf("sha256:%d", len(d.fetched))
+		var labels map[string]string
+		json.Unmarshal([]byte(r.URL.Query().Get("labels")), &labels)
+		d.images[image], d.apps[id] = id, labels[labelImageApp]
 	case <-r.Context().Done():
 		d.mu.Lock()
 		d.cancelled = append(d.cancelled, image)
@@ -323,4 +346,49 @@ func TestFailedPullsAreNotRepeatedInALoop(t *testing.T) {
 	if len(d.fetched) != 2 {
 		t.Fatalf("%d pulls: %v", len(d.fetched), d.fetched)
 	}
+}
+
+// The node keeps the images of the last two versions replaced, whichever they are, and none of a deleted app.
+func TestReplacedImagesAreKept(t *testing.T) {
+	d, r := newNodeDocker(t)
+	startReconciler(t, r)
+	gen := int64(0)
+	online := func(image, built string) {
+		t.Helper()
+		gen++
+		app := dockerfileApp(1, image)
+		app.Generation, app.BuiltImage, app.Volumes = gen, built, []string{"/data"} // replaced, not rolled out: shorter
+		desire(r, app)
+		if built == "" {
+			d.soon(t, "building", d.isFetching(image))
+			d.release(image)
+		}
+		hash := appHash(app, "")
+		d.soon(t, "running "+image, func() bool {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			ct := d.containers[containerName(1)]
+			return ct != nil && ct.State.Running && ct.Config.Labels[labelSpec] == hash
+		})
+	}
+	left := func(want string) {
+		t.Helper()
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if got := fmt.Sprint(d.images); got != want || len(d.apps) != len(d.images) {
+			t.Fatalf("images %s, want %s (%v)", got, want, d.apps)
+		}
+	}
+	online("forgeyard/a:x", "") // sha256:1
+	online("forgeyard/a:y", "") // sha256:2
+	online("forgeyard/a:y", "") // sha256:3, the same Dockerfile built again
+	left("map[forgeyard/a:previous-1:sha256:2 forgeyard/a:previous-2:sha256:1 forgeyard/a:y:sha256:3]")
+	online("forgeyard/a:z", "") // sha256:4
+	left("map[forgeyard/a:previous-1:sha256:3 forgeyard/a:previous-2:sha256:2 forgeyard/a:z:sha256:4]")
+	// Back to the oldest: nothing is built, and the version it replaces is kept.
+	online("forgeyard/a:y", "sha256:2")
+	left("map[forgeyard/a:previous-1:sha256:4 forgeyard/a:previous-2:sha256:3 forgeyard/a:y:sha256:2]")
+
+	desire(r)
+	d.soon(t, "removing the app", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.containers)+len(d.images)+len(d.apps) == 0 })
 }

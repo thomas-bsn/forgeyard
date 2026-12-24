@@ -151,8 +151,10 @@ func (r *Reconciler) settle(ctx context.Context) *agentpb.DesiredState {
 	d := proto.Clone(r.settled).(*agentpb.DesiredState)
 	r.dropStaleFetches(d)
 	wanted := map[string]bool{r.rolling: true}
+	known := map[string]bool{}
 	for _, app := range orderApps(d.GetApps()) {
 		wanted[containerName(app.GetId())] = true
+		known[strconv.FormatInt(app.GetId(), 10)] = true
 		if !app.GetRunning() {
 			r.deploy(ctx, app, d.GetIngress().GetMode())
 		}
@@ -168,8 +170,14 @@ func (r *Reconciler) settle(ctx context.Context) *agentpb.DesiredState {
 			ct, inspectErr := r.dc.Inspect(ctx, name)
 			if err := r.dc.Remove(ctx, name); err != nil {
 				r.logger.Error("removing app container failed", "container", name, "err", err)
-			} else if inspectErr == nil {
-				r.dropBuiltImage(ctx, ct.Config.Image) // its volumes stay: see DropAppData
+			} else if id, err := strconv.ParseInt(ct.Config.Labels[labelApp], 10, 64); inspectErr == nil && err == nil && !known[ct.Config.Labels[labelApp]] {
+				// Its images go, its volumes stay: see DropAppData.
+				if err := dropAppImages(ctx, r.dc, id); err != nil {
+					r.logger.Warn("removing the images of an app failed", "container", name, "err", err)
+				}
+				if strings.HasPrefix(ct.Config.Image, builtPrefix) { // built before images were labelled
+					r.removeImage(ctx, ct.Config.Image)
+				}
 			}
 		}
 	}
@@ -351,7 +359,7 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 		// versions must not write the same files: the running one stops first. A job runs anew.
 		if app.GetRunning() && ct.State.Running && len(app.GetVolumes()) == 0 && len(app.GetBindMounts()) == 0 && len(app.GetStack().GetVolumes()) == 0 &&
 			!app.GetSandbox() && !app.GetStack().GetJob() {
-			return r.rollOut(ctx, app, hash, ingressMode)
+			return r.rollOut(ctx, ct, app, hash, ingressMode)
 		}
 		// Fetching the image takes long and may fail: the running version goes once it is there. Not a job:
 		// what waits for the new one must not see the previous one completed.
@@ -364,9 +372,7 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 		if err := r.dc.Remove(ctx, name); err != nil {
 			return err
 		}
-		if ct.Config.Image != app.GetImage() {
-			r.dropBuiltImage(ctx, ct.Config.Image)
-		}
+		r.retireImage(ctx, ct, app)
 		exists = false
 	}
 
@@ -404,17 +410,6 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 	return nil
 }
 
-// dropBuiltImage deletes an image the node built from an app's Dockerfile once no container uses it:
-// each Dockerfile gets its own tag, which would otherwise pile up. Pulled images are left alone.
-func (r *Reconciler) dropBuiltImage(ctx context.Context, image string) {
-	if !strings.HasPrefix(image, "forgeyard/") {
-		return
-	}
-	if err := r.dc.RemoveImage(ctx, image); err != nil {
-		r.logger.Warn("removing a built image failed", "image", image, "err", err)
-	}
-}
-
 // fetchImage gets an app's image on the node: built from its Dockerfile or its GitHub repository, or pulled.
 func (r *Reconciler) fetchImage(ctx context.Context, app *agentpb.AppSpec) error {
 	if app.GetGithub() != nil {
@@ -428,7 +423,9 @@ func (r *Reconciler) fetchImage(ctx context.Context, app *agentpb.AppSpec) error
 			return nil
 		}
 		r.fetching(ctx, app.GetId(), "building")
-		if err := r.oneBuild(ctx, func(ctx context.Context) error { return r.dc.Build(ctx, app.GetImage(), app.GetDockerfile()) }); err != nil {
+		if err := r.oneBuild(ctx, func(ctx context.Context) error {
+			return r.dc.Build(ctx, app.GetImage(), app.GetDockerfile(), imageLabels(app))
+		}); err != nil {
 			return fmt.Errorf("construction de l'image : %w", err)
 		}
 		return nil
@@ -846,7 +843,7 @@ const (
 // carry the app's Traefik router, so Traefik spreads requests over both), the old one goes once the new one
 // is ready, and the new one takes the app's container name. A new version that does not start is removed
 // and the old one keeps serving.
-func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, ingressMode string) error {
+func (r *Reconciler) rollOut(ctx context.Context, old docker.Container, app *agentpb.AppSpec, hash, ingressMode string) error {
 	name := containerName(app.GetId())
 	next := name + "-next"
 	r.mu.Lock()
@@ -856,11 +853,6 @@ func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, in
 		return errors.New("la nouvelle version n'a pas démarré : l'ancienne reste en ligne (redéployez pour réessayer)")
 	}
 	r.dc.Remove(ctx, next) // a leftover from an interrupted rollout
-	oldImage := ""
-	if ct, err := r.dc.Inspect(ctx, name); err == nil {
-		oldImage = ct.Config.Image
-	}
-
 	if err := r.imageReady(ctx, app, hash); err != nil {
 		return err
 	}
@@ -911,9 +903,7 @@ func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, in
 	if err := r.dc.Rename(ctx, next, name); err != nil {
 		return err
 	}
-	if oldImage != app.GetImage() {
-		r.dropBuiltImage(ctx, oldImage)
-	}
+	r.retireImage(ctx, old, app)
 	r.mu.Lock()
 	delete(r.failedOut, app.GetId())
 	r.mu.Unlock()

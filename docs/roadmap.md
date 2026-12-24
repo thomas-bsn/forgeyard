@@ -40,7 +40,7 @@
 - [x] GitHub App (manifest flow), déploiement à chaque push ([apps depuis GitHub](apps/github.md))
 - [ ] Railpack ou Nixpacks
 - [x] Déploiement sans coupure (l'ancienne version reste en ligne si la nouvelle ne démarre pas)
-- [x] Rollback vers une version précédente, pour les apps seules ([versions](apps/README.md#versions-et-retour-en-arrière))
+- [x] Rollback vers une version précédente, pour les apps seules, sans reconstruire les 2 dernières ([versions](apps/README.md#versions-et-retour-en-arrière))
 - [ ] Rollback d'un projet docker-compose
 
 ## v0.4 : confort

@@ -52,7 +52,7 @@ func (r *Reconciler) buildGithub(ctx context.Context, app *agentpb.AppSpec) erro
 		return failed.err
 	}
 	r.fetching(ctx, app.GetId(), "building")
-	err := r.oneBuild(ctx, func(ctx context.Context) error { return r.buildSource(ctx, app.GetImage(), src) })
+	err := r.oneBuild(ctx, func(ctx context.Context) error { return r.buildSource(ctx, app.GetImage(), src, imageLabels(app)) })
 	if err != nil {
 		err = fmt.Errorf("construction de l'image : %w", err)
 	}
@@ -65,7 +65,7 @@ func (r *Reconciler) buildGithub(ctx context.Context, app *agentpb.AppSpec) erro
 	return err
 }
 
-func (r *Reconciler) buildSource(ctx context.Context, image string, src *agentpb.GithubSource) error {
+func (r *Reconciler) buildSource(ctx context.Context, image string, src *agentpb.GithubSource, labels map[string]string) error {
 	body, err := downloadSource(ctx, src)
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ func (r *Reconciler) buildSource(ctx context.Context, image string, src *agentpb
 		pw.CloseWithError(err) // on an error, Docker gets a cut context and builds nothing
 		written <- err
 	}()
-	buildErr := r.dc.BuildContext(ctx, image, contextDockerfile(src), pr)
+	buildErr := r.dc.BuildContext(ctx, image, contextDockerfile(src), pr, labels)
 	pr.CloseWithError(io.ErrClosedPipe)
 	// The code's own problem says more than what Docker makes of a cut context.
 	if err := <-written; err != nil && !errors.Is(err, io.ErrClosedPipe) {
