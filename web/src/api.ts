@@ -315,6 +315,7 @@ export type App = {
   updatedAt: number
   envKeys?: string[] // the names of the variables; their values come from api.appEnv, for the owner
   dockerfile?: string
+  github?: GithubSource // for who may change the app
   role?: AccessRole // what the owner gave the signed-in user; absent for the owner and the admins
   via?: 'project' // the role comes from the project the app belongs to
 }
@@ -419,7 +420,8 @@ export type AppVersion = {
   onlineAt: number
   by?: string
   image: string
-  built: boolean // from a Dockerfile
+  built: boolean // from a Dockerfile or GitHub
+  github?: GithubSource
   imageDigest: string
   port: number
   memoryMb: number
@@ -471,12 +473,28 @@ export type Account = {
   avatarUrl?: string
 }
 
+/** The repository an app is built from; the server sets repo and commit. */
+export type GithubSource = {
+  installationId: number
+  repoId: number
+  branch: string
+  context: string // the build's folder, empty for the whole repository
+  dockerfile: string // from the root of the repository
+  repo?: string
+  commit?: string
+}
+export type GithubRepo = { installationId: number; id: number; fullName: string; private: boolean; defaultBranch: string }
+/** The instance's GitHub App, and the signed-in user's GitHub account once connected. */
+export type GithubAccount = { configured: boolean; login?: string; installUrl?: string }
+export type GithubSettings = { configured: boolean; name?: string; url?: string; publicUrl: string }
+
 export type AppInput = {
   name?: string
   kind?: 'web' | 'sandbox' // at creation
   volumes?: string[]
   image: string
   dockerfile?: string
+  github?: GithubSource
   port: number
   memoryMb: number
   cpuReservation?: number // in cores
@@ -640,6 +658,12 @@ export const api = {
   discordSettings: () => request<DiscordSettings>('GET', '/api/admin/settings/discord'),
   saveDiscordSettings: (clientId: string, clientSecret: string) =>
     request<DiscordSettings>('PUT', '/api/admin/settings/discord', { clientId, clientSecret }),
+  githubSettings: () => request<GithubSettings>('GET', '/api/admin/settings/github'),
+  githubManifest: (organization: string) => request<{ url: string; manifest: string }>('POST', '/api/admin/settings/github/manifest', { organization }),
+  forgetGithubApp: () => request<void>('DELETE', '/api/admin/settings/github'),
+  githubAccount: () => request<GithubAccount>('GET', '/api/github'),
+  githubRepos: () => request<GithubRepo[]>('GET', '/api/github/repos'),
+  disconnectGithub: () => request<void>('DELETE', '/api/github'),
   apps: () => request<App[]>('GET', '/api/apps'),
   app: (id: number) => request<App>('GET', `/api/apps/${id}`),
   bindNodes: () => request<BindNode[]>('GET', '/api/bind-requests/nodes'),

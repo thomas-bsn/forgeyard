@@ -14,6 +14,7 @@ Toutes les écritures sont en JSON. Les routes sont déclarées dans `internal/a
 | `POST /api/auth/login`, `POST /api/auth/logout` | Connexion par mot de passe, déconnexion |
 | `GET /api/auth/link?token=` | Lien de secours |
 | `GET /api/auth/discord`, `GET /api/auth/discord/callback` | OAuth Discord |
+| `POST /api/github/webhook` | Livraisons de GitHub, signées par le secret de l'app |
 | `GET /api/caddy/ask?domain=` | Autorise un certificat à la demande pour Caddy |
 | `GET /api/nodes/ca` | Certificat de la CA (pour vérifier l'empreinte) |
 | `POST /api/nodes/join` | Join d'un agent (token de join) |
@@ -49,6 +50,9 @@ Toutes les écritures sont en JSON. Les routes sont déclarées dans `internal/a
 | `GET /api/apps/{id}/logs?tail=` | Logs en direct (SSE) |
 | `GET /api/apps/{id}/usage` | CPU et mémoire de la dernière heure |
 | `GET /api/apps/{id}/events` | Derniers événements |
+| `GET`, `DELETE /api/github` | Mon compte GitHub connecté, le déconnecter |
+| `GET /api/github/connect`, `GET /api/github/callback` | Connecter mon compte GitHub (`state` à usage unique) |
+| `GET /api/github/repos` | Dépôts que mon compte peut lire et où l'app GitHub est installée |
 | `GET /api/apps/{id}/versions` | Dernières versions mises en ligne, avec les noms des variables qu'un retour changerait (contributeur au moins) |
 | `POST /api/apps/{id}/versions/{version}/restore` | Revenir à une version |
 | `GET /api/apps/{id}/network` | Chemin d'une requête vérifié étape par étape, réseaux et ports de l'app |
@@ -75,6 +79,9 @@ Les routes d'app et de projet vérifient que l'utilisateur est le propriétaire 
 |---|---|
 | `GET /api/admin/requests` | Demandes de compte |
 | `POST /api/admin/requests/{id}/accept`, `/refuse` | Accepter (avec rôle) ou refuser |
+| `GET`, `DELETE /api/admin/settings/github` | App GitHub de l'instance (jamais ses secrets), l'oublier |
+| `POST /api/admin/settings/github/manifest` | Préparer sa création : adresse de GitHub et manifeste à y envoyer |
+| `GET /api/github/manifest/callback` | Retour de GitHub après la création (`state` à usage unique) |
 | `GET`, `PUT /api/admin/settings/discord` | App Discord |
 | `GET`, `PUT`, `DELETE /api/admin/settings/discord/bot` | Token du bot Discord (vérifié, chiffré), qui relit les profils chaque jour |
 | `GET`, `POST /api/admin/nodes` | Lister, créer un node (`local: true` pour la machine de Forgeyard ; `lan`, `ingressMode`, `publicIp`, `ingressHttpPort` pour son réseau) |

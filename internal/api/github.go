@@ -511,20 +511,28 @@ func (s *Server) forgetGithubTokens(installationID int64) {
 	}
 }
 
-// githubAppToken is githubToken for an existing app. Whoever chose the repository must still hold the app:
-// after a transfer, the new owner does not keep getting code only the former one could read.
-func (s *Server) githubAppToken(ctx context.Context, a db.App, src githubSource, permission, level string) (github.RepoToken, error) {
+// checkGithubProver tells whether whoever chose an app's repository still holds the app (errGithubProver if
+// not): after a transfer, the new owner does not keep getting code only the former one could read.
+func (s *Server) checkGithubProver(ctx context.Context, a db.App, src githubSource) error {
 	u, err := s.store.GetUserByID(ctx, src.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return github.RepoToken{}, errGithubProver
+		return errGithubProver
 	}
 	if err != nil {
-		return github.RepoToken{}, err
+		return err
 	}
 	if have, err := s.roleOn(ctx, u, appResource(a)); err != nil {
-		return github.RepoToken{}, err
+		return err
 	} else if have < roleOwner || u.Disabled != 0 {
-		return github.RepoToken{}, errGithubProver
+		return errGithubProver
+	}
+	return nil
+}
+
+// githubAppToken is githubToken for an existing app.
+func (s *Server) githubAppToken(ctx context.Context, a db.App, src githubSource, permission, level string) (github.RepoToken, error) {
+	if err := s.checkGithubProver(ctx, a, src); err != nil {
+		return github.RepoToken{}, err
 	}
 	return s.githubToken(ctx, src, permission, level)
 }

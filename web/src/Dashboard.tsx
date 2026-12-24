@@ -24,11 +24,13 @@ export default function Dashboard({
   user,
   onLogout,
   onRefresh,
+  githubStatus,
 }: {
   instance: Instance
   user: User
   onLogout: () => void
   onRefresh: () => void
+  githubStatus: string | null
 }) {
   const admin = user.role === 'admin' || user.role === 'superadmin'
   const [route, go] = useRoute()
@@ -109,6 +111,15 @@ export default function Dashboard({
 
       <div className="dashboard-content">
         <div className="workspace-breadcrumb"><a href="#/apps">Forgeyard</a><span aria-hidden="true">›</span><a href={`#/${page}`}>{pageLabels[page] ?? t('Apps')}</a>{crumbName && <><span aria-hidden="true">›</span><span>{crumbName}</span></>}</div>
+        {githubStatus && (
+          <p className={`banner ${githubStatus === 'connected' ? 'banner-up' : 'banner-down'}`} role="status">
+            {githubStatus === 'connected'
+              ? t('Compte GitHub connecté : vous pouvez fermer cet onglet et revenir à votre app.')
+              : githubStatus === 'expired'
+                ? t('Ce lien de GitHub a expiré ou a déjà servi : recommencez.')
+                : t('GitHub n’a pas abouti : recommencez, ou demandez à un admin de regarder les journaux du serveur.')}
+          </p>
+        )}
         {page === 'apps' && <Apps admin={admin} superadmin={user.role === 'superadmin'} userId={user.id} route={route.length ? route : ['apps']} go={go} />}
         {page === 'nodes' && (admin ? <Nodes localSupported={instance.localNodeSupported} /> : <VisibleNodes />)}
         {route[0] === 'u' && route[1] ? (

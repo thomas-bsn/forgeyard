@@ -612,6 +612,15 @@ func TestGithubPushNotDeployed(t *testing.T) {
 	if d, err := s.server.desiredState(t.Context(), s.node.nodeID); err != nil || d.Apps[0].GetGithub().GetToken() != "" || d.Apps[0].GetGithub().GetError() == "" {
 		t.Errorf("token after the transfer of %d: %v %v", app.ID, d, err)
 	}
+	// Bob still edits the rest. Once he can read the repository, saving takes it over.
+	var now appResponse
+	if code := putJSON(t, s.bob, base, appInput{Port: 81, GitHub: app.GitHub}, &now); code != http.StatusOK || now.GitHub.UserID != s.leaUser.ID || now.GitHub.Commit != "aaaaaaaaaa" {
+		t.Errorf("bob editing the port: %d %+v", code, now.GitHub)
+	}
+	connectGithub(t, s.base, s.bob, "lea") // an account that reads acme/shop
+	if code := putJSON(t, s.bob, base, appInput{Port: 81, GitHub: app.GitHub}, &now); code != http.StatusOK || now.GitHub.UserID != s.bobUser.ID || now.GitHub.Commit != "bbbbbbbbbb" {
+		t.Errorf("bob choosing the repository again: %d %+v", code, now.GitHub)
+	}
 }
 
 func TestGithubRedeployTakesTheHead(t *testing.T) {

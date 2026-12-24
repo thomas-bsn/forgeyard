@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import HostAccessProblems, { RunUserField } from './HostAccess'
-import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
+import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GithubSource, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
 import { AppLogo, AreaChart, CopyField, formatBytes, hasRoom, LOGO_COLORS, Modal, OwnerChip, roomLeft, since, Switch, upFor, useRedeploy } from './ui'
 import { ImageCropper } from './Cropper'
 import { AppVolumes, ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
+import GithubPick from './GithubPick'
 import { AppNetworkTab } from './Network'
 import Access, { RoleBadge } from './Access'
 import Versions from './Versions'
@@ -611,7 +612,7 @@ function nodeChoiceLabel(c: NodeChoice): string {
 }
 
 // compose: a docker-compose.yml, deployed as a project (its form is in Projects.tsx).
-export type Source = 'image' | 'dockerfile' | 'compose' | 'sandbox'
+export type Source = 'image' | 'dockerfile' | 'compose' | 'sandbox' | 'github'
 
 // The systems a sandbox starts from in one click; any other image works too.
 const sandboxSystems = [
@@ -656,12 +657,12 @@ const sourceIcons: Record<string, ReactNode> = {
   ),
 }
 
-const sources: { key: Source | 'github'; label: string; soon?: boolean }[] = [
+const sources: { key: Source; label: string }[] = [
   { key: 'image', label: 'Image' },
   { key: 'dockerfile', label: 'Dockerfile' },
   { key: 'compose', label: 'Docker Compose' },
   { key: 'sandbox', label: 'Sandbox' },
-  { key: 'github', label: 'GitHub', soon: true },
+  { key: 'github', label: 'GitHub' },
 ]
 
 /** Where a new app comes from. disabled: the sources that cannot be picked (an app's kind is set at creation). */
@@ -675,12 +676,11 @@ export function SourcePick({ source, onPick, disabled }: { source: Source; onPic
           role="radio"
           aria-checked={source === s.key}
           className={`source-chip ${source === s.key ? 'on' : ''}`}
-          disabled={s.soon || (s.key !== 'github' && disabled?.(s.key))}
-          onClick={() => s.key !== 'github' && onPick(s.key)}
+          disabled={disabled?.(s.key)}
+          onClick={() => onPick(s.key)}
         >
           {sourceIcons[s.key]}
           {s.label}
-          {s.soon && <span className="soon">{t('bientôt')}</span>}
         </button>
       ))}
     </div>
@@ -762,10 +762,11 @@ function AppFormModal({
   onSubmit: (input: AppInput, logo?: string, bindMounts?: BindMount[]) => Promise<void>
   onClose: () => void
 }) {
-  const [source, setSource] = useState<Source>(initialSource ?? (initial?.kind === 'sandbox' ? 'sandbox' : initial?.dockerfile ? 'dockerfile' : 'image'))
+  const [source, setSource] = useState<Source>(initialSource ?? (initial?.kind === 'sandbox' ? 'sandbox' : initial?.github ? 'github' : initial?.dockerfile ? 'dockerfile' : 'image'))
   const [name, setName] = useState(initial?.name ?? '')
-  const [image, setImage] = useState(initial?.dockerfile ? '' : (initial?.image ?? ''))
+  const [image, setImage] = useState(initial?.dockerfile || initial?.github ? '' : (initial?.image ?? ''))
   const [dockerfile, setDockerfile] = useState(initial?.dockerfile ?? '')
+  const [github, setGithub] = useState<GithubSource>(initial?.github ?? { installationId: 0, repoId: 0, branch: '', context: '', dockerfile: '' })
   const [logo, setLogo] = useState('')
   const [choices, setChoices] = useState<NodeChoice[]>([])
   const [nodeId, setNodeId] = useState(0)
@@ -796,7 +797,7 @@ function AppFormModal({
     }, () => {})
   }, [admin, initial])
   // The logo preview follows the image once typing pauses, not at every key (each name is looked up).
-  const logoImage = source === 'dockerfile' ? dockerfileBase(dockerfile) : image
+  const logoImage = source === 'dockerfile' ? dockerfileBase(dockerfile) : source === 'github' ? '' : image
   const sandbox = source === 'sandbox'
   const [settledImage, setSettledImage] = useState(logoImage)
   useEffect(() => {
@@ -876,8 +877,9 @@ function AppFormModal({
         {
           name: initial ? undefined : name,
           kind: initial ? undefined : sandbox ? 'sandbox' : 'web',
-          image: source === 'dockerfile' ? '' : image,
+          image: source === 'dockerfile' || source === 'github' ? '' : image,
           dockerfile: source === 'dockerfile' ? dockerfile : '',
+          github: source === 'github' ? github : undefined,
           port: Number(port),
           memoryMb: Number(memory),
           cpuReservation: Number(cpu) || undefined,
@@ -991,7 +993,7 @@ function AppFormModal({
         <dd>{useBinds ? `${t('{n} accès hôte', { n: bindMounts.length })}${keptCount ? ` · ${t('{n} volume(s)', { n: keptCount })}` : ''}` : sandbox ? t('/root gardé') : keptCount ? (keptCount > 1 ? t('{n} volumes', { n: keptCount }) : t('{n} volume', { n: keptCount })) : t('non gardées')}</dd>
         {useBinds && <><dt>{t('Autorisation')}</dt><dd>{superadmin ? t('Automatique (superadmin)') : t('À approuver par un superadmin')}</dd></>}
         <dt>{t('Source')}</dt>
-        <dd>{sandbox ? t('Linux, accès SSH') : source === 'dockerfile' ? t('construite') : t('téléchargée')}</dd>
+        <dd>{sandbox ? t('Linux, accès SSH') : source === 'dockerfile' || source === 'github' ? t('construite') : t('téléchargée')}</dd>
       </dl>
       {full && (
         <p className="aside-note aside-warn">
@@ -1050,6 +1052,8 @@ function AppFormModal({
           <input className="mono" value={image} onChange={(e) => setImage(e.target.value)} placeholder="nginx:alpine" required autoFocus={!!initial} />
           <small>{t('Une image publiée : Docker Hub, ghcr.io…')}</small>
         </label>
+      ) : source === 'github' ? (
+        <GithubPick value={github} onChange={setGithub} />
       ) : (
         <label className="field">
           <span>Dockerfile</span>
@@ -1104,7 +1108,7 @@ function AppFormModal({
           <input type="number" min={0} max={256} step="any" value={cpu} onChange={(e) => setCpu(e.target.value)} placeholder={t('aucun')} title={t('Gardé pour l’app sur son node, facultatif : elle passe avant les autres quand le CPU manque, sans être limitée.')} />
         </label>
       </div>
-      {!initial && source !== 'compose' && (
+      {!initial && source !== 'compose' && source !== 'github' && (
         <div className="field">
           <div className="setting-row">
             <Switch checked={useBinds} onChange={(value) => { setUseBinds(value); if (!value && !admin) setNodeId(0) }} label={t('Monter un dossier du node')} />
@@ -1354,6 +1358,7 @@ function AppDetail({
         await api.updateApp(app.id, {
           image: full.dockerfile ? '' : full.image,
           dockerfile: full.dockerfile ?? '',
+          github: full.github,
           port: change.port ?? full.port,
           memoryMb: change.memoryMb ?? full.memoryMb,
           cpuReservation: full.cpuReservation,
@@ -1524,6 +1529,14 @@ function AppDetail({
           <dd className="mono">forgeyard-app-{app.id}</dd>
           <dt>Image</dt>
           <dd className="mono">{app.image}</dd>
+          {full?.github && (
+            <>
+              <dt>GitHub</dt>
+              <dd className="mono">
+                {full.github.repo} · {full.github.branch} · {full.github.commit?.slice(0, 7)}
+              </dd>
+            </>
+          )}
           {app.kind === 'web' && (
             <>
               <dt>Port</dt>

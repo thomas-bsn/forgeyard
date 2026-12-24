@@ -1,6 +1,6 @@
 # Apps
 
-Une **app** = un conteneur Docker lancé depuis une image (publiée, ou construite depuis un Dockerfile), avec ses variables d'environnement, sa limite mémoire et son adresse.
+Une **app** = un conteneur Docker lancé depuis une image (publiée, ou construite depuis un Dockerfile ou un dépôt GitHub), avec ses variables d'environnement, sa limite mémoire et son adresse.
 
 Plusieurs conteneurs qui vont ensemble (une base, un job de migration, une API, un front) se déploient en **[projet](projects.md)** depuis un `docker-compose.yml` : chaque service y devient une app. Leurs volumes se [sauvegardent](backups.md) vers un stockage S3. Une app ou un projet se [partage](access.md) avec des viewers et des contributeurs.
 
@@ -12,7 +12,7 @@ La fenêtre de création (et de configuration) a le formulaire à gauche et, à 
 - **Dockerfile** : collé dans le formulaire (64 Ko max., avec une ligne `FROM`), le node construit l'image (état « Construction de l'image… ») avec `pull=1`, pour reprendre les mises à jour de l'image de base. Le Dockerfile est seul, sans autres fichiers : `COPY` ne trouve rien, le code se récupère avec `RUN git clone` ou `ADD` d'une URL. L'image est nommée `forgeyard/<nom>:<empreinte du Dockerfile>` : un nouveau Dockerfile donne une nouvelle image, déployée sans coupure, et l'agent supprime l'ancienne une fois remplacée (et celle d'une app supprimée). Une construction ratée affiche l'erreur et ses dernières lignes. Le logo automatique est celui de l'image du premier `FROM`.
 - **Docker Compose** : un `docker-compose.yml`, déployé en [projet](projects.md) : une app par service.
 - **Sandbox** : une machine Linux sans adresse web, à laquelle on se connecte en SSH (voir [Sandbox et SSH](#sandbox-et-ssh)).
-- **GitHub** : bientôt.
+- **GitHub** : un dépôt avec un `Dockerfile`, déployé à chaque push sur sa branche (voir [Apps depuis GitHub](github.md)).
 
 Code : `internal/api/apps.go`, `web/src/Apps.tsx`.
 
@@ -85,7 +85,7 @@ Les conteneurs externes ont le logo automatique de leur image.
 | Modifier | Image, port, variables, mémoire, CPU réservé. Nouvelle version déployée sans coupure (voir ci-dessous). |
 | Démarrer / Redéployer | Re-télécharge l'image et déploie une nouvelle version sans coupure |
 | Arrêter | Arrête le conteneur (il est gardé) |
-| Configuration | Même fenêtre que la création : source (image ou Dockerfile), port, variables, mémoire ; enregistrer déploie la nouvelle version sans coupure |
+| Configuration | Même fenêtre que la création : source (image, Dockerfile ou GitHub), port, variables, mémoire ; enregistrer déploie la nouvelle version sans coupure |
 | Supprimer | Supprime l'enregistrement DNS créé par Forgeyard, le conteneur, puis ses volumes (sur tous les nodes en ligne, y compris ceux qu'elle a quittés). Si le fournisseur DNS ne répond pas, l'app est quand même supprimée et l'erreur est notée dans les logs du server. |
 
 Sur la page d'une app : une app arrêtée n'a que **Démarrer** (qui la déploie à neuf) ; en marche, **Arrêter** et **Redéployer**. Puis **Configuration**, et « Supprimer l'app… » en lien discret.
@@ -165,6 +165,7 @@ L'onglet **Versions** de la page d'une app liste les **10 dernières versions vr
 - **Ce qui est gardé** : la source, l'image exacte (`nginx@sha256:…`, ou l'identifiant de l'image construite), le port, la mémoire, le CPU réservé, les chemins des volumes, la demande de GPU, l'utilisateur du conteneur et les variables, chiffrées comme celles de l'app (table `app_versions`).
 - **Image publiée** : c'est l'empreinte de l'époque qui est relancée, même si le tag (`:latest`) a changé. Elle est gardée ensuite, au démarrage comme à la modification du reste de la configuration ; **Redéployer**, ou changer d'image, reprend le tag. Si le registre a supprimé cette image et que le node ne l'a plus, le déploiement échoue avec son erreur.
 - **Dockerfile** : l'image déjà construite est réutilisée si elle est encore sur le node, sinon elle est reconstruite, et le résultat peut différer (image de base, paquets, code téléchargé). Comme l'agent supprime l'image d'un Dockerfile remplacé, revenir à un **autre** Dockerfile reconstruit presque toujours.
+- **GitHub** : pareil, depuis le commit de la version. Si GitHub ne donne plus accès au dépôt, seule une image encore sur le node peut revenir.
 - **Volumes** : leurs données ne reviennent jamais en arrière, la confirmation le dit. Seule la liste des chemins gardés est celle de la version.
 - **Variables** : celles de la version sont rétablies. La confirmation donne les **noms** de celles qui changent, reviennent ou disparaissent, jamais les valeurs. Après un transfert, le nouveau propriétaire peut aussi rétablir les anciennes versions, donc leurs variables.
 - **Droits** : mêmes contrôles que modifier et démarrer (contributeur au moins ; un viewer voit la liste, sans les noms des variables). Un compte suspendu ou des bind mounts révoqués bloquent le retour ; les bind mounts ne font pas partie d'une version et restent ceux d'aujourd'hui. Si la demande de GPU change, ou l'utilisateur d'une app qui a des bind mounts, il faut être propriétaire ou admin, et le node doit avoir ces GPU.

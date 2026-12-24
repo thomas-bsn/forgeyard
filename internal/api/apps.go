@@ -1036,6 +1036,13 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 	// Editing the rest keeps the commit; another repository or branch starts from its head, for someone who
 	// can read it. The one of a previous version was checked back then.
 	keepGithub := version == nil && in.GitHub.same(githubOf(a.Github))
+	if keepGithub && errors.Is(s.checkGithubProver(r.Context(), a, *githubOf(a.Github)), errGithubProver) {
+		// Choosing the same repository again, by a new owner who can read it, takes it over.
+		if allowed, err := s.can(r.Context(), currentUser(r), appResource(a), actGithub); err == nil && allowed {
+			_, err = s.chooseGithub(r.Context(), currentUser(r).ID, *in.GitHub)
+			keepGithub = err != nil
+		}
+	}
 	if in.GitHub != nil && !keepGithub {
 		if s.agentIgnoresGithub(a.NodeID, "github") {
 			writeError(w, http.StatusConflict, errAgentGithub)
