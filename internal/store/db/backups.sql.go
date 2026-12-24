@@ -62,15 +62,6 @@ func (q *Queries) DeleteStackBackupPolicies(ctx context.Context, stackID sql.Nul
 	return err
 }
 
-const disableBackupPolicy = `-- name: DisableBackupPolicy :exec
-UPDATE backup_policies SET enabled = 0 WHERE id = ?
-`
-
-func (q *Queries) DisableBackupPolicy(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, disableBackupPolicy, id)
-	return err
-}
-
 const finishBackupRestore = `-- name: FinishBackupRestore :exec
 UPDATE backup_restores SET status = ?, error = ? WHERE id = ?
 `

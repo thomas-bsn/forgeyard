@@ -413,6 +413,25 @@ export type BackupSettings = {
 
 export type AppEvent = { at: number; kind: 'info' | 'success' | 'warning' | 'error'; message: string }
 
+/** A version of an app that really went online. */
+export type AppVersion = {
+  id: number
+  onlineAt: number
+  by?: string
+  image: string
+  built: boolean // from a Dockerfile
+  imageDigest: string
+  port: number
+  memoryMb: number
+  cpuReservation?: number // in cores
+  volumes: string[]
+  gpu?: GpuRequest
+  user?: string // uid or uid:gid
+  current: boolean
+  restorable: boolean
+  env?: { added?: string[]; changed?: string[]; removed?: string[] } // names only, what going back to it changes; absent for a viewer
+}
+
 export type AppUsage = {
   memoryLimitBytes: number
   samples: { t: number; cpu: number; mem: number }[]
@@ -650,6 +669,8 @@ export const api = {
   removeAccess: (kind: 'apps' | 'stacks', id: number, userId: number) => request<AccessList>('DELETE', `/api/${kind}/${id}/members/${userId}`, {}),
   transfer: (kind: 'apps' | 'stacks', id: number, userId: number) => request<unknown>('POST', `/api/${kind}/${id}/transfer`, { userId }),
   appEvents: (id: number) => request<AppEvent[]>('GET', `/api/apps/${id}/events`),
+  appVersions: (id: number) => request<AppVersion[]>('GET', `/api/apps/${id}/versions`),
+  restoreAppVersion: (id: number, version: number) => request<App>('POST', `/api/apps/${id}/versions/${version}/restore`, {}),
   appUsage: (id: number) => request<AppUsage>('GET', `/api/apps/${id}/usage`),
   containerUsage: (c: Container) => request<AppUsage>('GET', `/api/admin/nodes/${c.nodeId}/containers/${c.id}/usage`),
   containerEvents: (c: Container) => request<AppEvent[]>('GET', `/api/admin/nodes/${c.nodeId}/containers/${c.id}/events`),

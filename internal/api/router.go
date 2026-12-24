@@ -133,6 +133,7 @@ func NewServer(d Deps, setupToken string) *Server {
 	}
 	d.Nodes.Desired = s.desiredState
 	d.Nodes.StateChanged = s.onAppStateChange
+	d.Nodes.VersionOnline = s.recordVersion
 	d.Nodes.ExternalChanged = s.onExternalChange
 	d.Nodes.NodeChanged = s.onNodeChange
 	return s
@@ -220,6 +221,8 @@ func (s *Server) Handler(webFS fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/apps/{id}/{action}", s.requireUser(s.handleAppAction))
 	mux.HandleFunc("DELETE /api/apps/{id}", s.requireUser(s.handleDeleteApp))
 	mux.HandleFunc("GET /api/apps/{id}/logs", s.requireUser(s.handleAppLogs))
+	mux.HandleFunc("GET /api/apps/{id}/versions", s.requireUser(s.handleListAppVersions))
+	mux.HandleFunc("POST /api/apps/{id}/versions/{version}/restore", s.requireUser(s.handleRestoreAppVersion))
 	mux.HandleFunc("GET /api/apps/{id}/events", s.requireUser(s.handleAppEvents))
 	mux.HandleFunc("GET /api/apps/{id}/network", s.requireUser(s.handleAppNetwork))
 	mux.HandleFunc("POST /api/apps/{id}/network/test", s.requireUser(s.handleAppProbe))

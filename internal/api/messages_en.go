@@ -2,6 +2,8 @@ package api
 
 // messagesEN is the English of the server's French messages (see i18n.go), keyed by the French text or format.
 var messagesEN = map[string]string{
+	"cette version n'est plus gardée":                                                        "this version is no longer kept",
+	"l'app est déjà sur cette version":                                                       "the app is already on this version",
 	"utilisateur invalide : un uid ou uid:gid numérique, par exemple 1000 ou 1000:1000":      "invalid user: a numeric uid or uid:gid, for example 1000 or 1000:1000",
 	"l'agent de ce node doit être mis à jour pour lancer une app avec un utilisateur choisi": "this node's agent must be updated to run an app with a chosen user",
 

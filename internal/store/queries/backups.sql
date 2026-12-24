@@ -17,9 +17,6 @@ ON CONFLICT DO UPDATE SET schedule = excluded.schedule, hour = excluded.hour,
     keep = excluded.keep, enabled = excluded.enabled
 RETURNING *;
 
--- name: DisableBackupPolicy :exec
-UPDATE backup_policies SET enabled = 0 WHERE id = ?;
-
 -- name: DeleteBackupPolicy :exec
 DELETE FROM backup_policies WHERE id = ?;
 

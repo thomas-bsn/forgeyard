@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/thomas-bsn/forgeyard/internal/agentpb"
 	"github.com/thomas-bsn/forgeyard/internal/pki"
@@ -167,6 +168,9 @@ type Hub struct {
 	Desired DesiredStateFunc
 	// StateChanged, if set, is called when an app's state changes. Set it before serving.
 	StateChanged StateChangeFunc
+	// VersionOnline, if set, is called when an agent first reports a version of an app online. Set it
+	// before serving.
+	VersionOnline func(nodeID, appID int64, v *agentpb.OnlineVersion)
 	// ExternalChanged, if set, is called when an external container's state changes. Set it before serving.
 	ExternalChanged ExternalChangeFunc
 	// NodeChanged, if set, is called when a node connects or disconnects. Set it before serving.
@@ -734,10 +738,14 @@ func (h *Hub) unregister(nodeID int64, s *session) bool {
 func (h *Hub) setStatuses(nodeID int64, list []*agentpb.AppStatus) {
 	type change struct{ from, to *agentpb.AppStatus }
 	var changes []change
+	var online []*agentpb.AppStatus
 	h.mu.Lock()
 	now := time.Now()
 	for _, st := range list {
 		id := st.GetAppId()
+		if prev := h.statuses[id]; st.GetOnline() != nil && (prev.NodeID != nodeID || !proto.Equal(prev.Status.GetOnline(), st.GetOnline())) {
+			online = append(online, st)
+		}
 		// A restart by Docker may happen between two reports, leaving the state unchanged: the restart
 		// count tells it.
 		if prev, ok := h.statuses[id]; ok && (prev.Status.GetState() != st.GetState() || prev.Status.GetRestartCount() != st.GetRestartCount()) {
@@ -753,6 +761,11 @@ func (h *Hub) setStatuses(nodeID int64, list []*agentpb.AppStatus) {
 	if h.StateChanged != nil {
 		for _, c := range changes {
 			h.StateChanged(c.to.GetAppId(), c.from, c.to)
+		}
+	}
+	if h.VersionOnline != nil {
+		for _, st := range online {
+			h.VersionOnline(nodeID, st.GetAppId(), st.GetOnline())
 		}
 	}
 }

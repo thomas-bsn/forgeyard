@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -274,24 +275,64 @@ func TestAppBackupsNeedARecentAgent(t *testing.T) {
 	}
 }
 
-// A volume taken out of the configuration stops being saved, instead of failing every day.
-func TestRemovedAppVolumeStopsItsBackups(t *testing.T) {
-	base, server, admin, _ := setupAppBackups(t, withAppBackups)
+// A path that leaves the configuration is no longer saved, instead of failing every day. Going back to a
+// version that has it brings back its backups and the restored volume it was on.
+func TestAppVolumeRemovedThenBackWithAVersion(t *testing.T) {
+	base, server, admin, fa := setupAppBackups(t, withAppBackups)
 	var app appResponse
-	in := appInput{Name: "files", Image: "nginx", Port: 80, Volumes: []string{"/data", "/other"}}
+	in := appInput{Name: "db", Image: "postgres:17", Port: 5432, Volumes: []string{"/var/lib/postgresql/data", "/other"}}
 	postJSON(t, admin, base+"/api/apps", in, &app)
 	appURL := base + "/api/apps/" + itoa(app.ID)
 	vols := readAppVolumes(t, admin, appURL)
 	for _, v := range vols {
 		putJSON(t, admin, appURL+"/backups/"+v.Key, dailyPolicy, nil)
 	}
+	due := func() (out []string) {
+		t.Helper()
+		list, err := server.dueBackups(t.Context(), time.Now().AddDate(0, 0, 2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range list {
+			out = append(out, p.Volume)
+		}
+		return out
+	}
+	if got := due(); !slices.Equal(got, in.Volumes) {
+		t.Fatalf("due: %v", got)
+	}
+	if _, err := server.store.SetAppVolumeOverrides(t.Context(), db.SetAppVolumeOverridesParams{VolumeOverrides: `{"` + itoa(fa.nodeID) + `":{"/var/lib/postgresql/data":"restored"}}`, ID: app.ID}); err != nil {
+		t.Fatal(err)
+	}
+	const pinned = "postgres@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	a, _ := server.store.GetApp(t.Context(), app.ID)
+	server.recordVersion(fa.nodeID, app.ID, &agentpb.OnlineVersion{Generation: a.Generation, Image: pinned})
+	versions, err := server.store.ListAppVersions(t.Context(), app.ID)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions: %+v %v", versions, err)
+	}
+
 	in.Volumes = []string{"/other"}
 	if code := putJSON(t, admin, appURL, in, nil); code != http.StatusOK {
 		t.Fatalf("update: %d", code)
 	}
+	if got := due(); !slices.Equal(got, []string{"/other"}) {
+		t.Fatalf("due without the path: %v", got)
+	}
+
+	if code := postJSON(t, admin, appURL+"/versions/"+itoa(versions[0].AppVersion.ID)+"/restore", struct{}{}, nil); code != http.StatusOK {
+		t.Fatalf("previous version: %d", code)
+	}
+	if got := due(); len(got) != 2 {
+		t.Fatalf("due once back: %v", got)
+	}
+	if vols = readAppVolumes(t, admin, appURL); vols[0].Docker != "restored" || vols[0].Backup == nil || !vols[0].Backup.Enabled {
+		t.Fatalf("once back: %+v", vols[0])
+	}
+	// Its database is restored with the image it runs, not with what the tag has become.
 	list, _ := server.store.ListBackupPolicies(t.Context())
-	if len(list) != 2 || list[0].Enabled != 0 || list[1].Enabled != 1 {
-		t.Fatalf("policies: %+v", list)
+	if target, err := server.backupTarget(t.Context(), list[0]); err != nil || target.Postgres.GetImage() != pinned {
+		t.Fatalf("postgres: %+v %v", target.Postgres, err)
 	}
 }
 

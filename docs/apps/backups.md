@@ -20,7 +20,7 @@ Page du projet ou de l'app › **Volumes et sauvegardes**, pour chaque volume : 
 - **Sauvegarder maintenant** lance une sauvegarde tout de suite.
 - La page montre la dernière (réussie ou l'erreur) et la prochaine.
 - Un contributeur règle et lance les sauvegardes ; seuls le propriétaire et les admins restaurent ([accès](access.md)).
-- Un volume retiré de la configuration d'une app n'est plus sauvegardé : son planning est désactivé, et se réactive à la main si le volume revient.
+- Un volume retiré de la configuration d'une app n'est plus sauvegardé ; son planning reprend si le chemin revient, par une modification ou un retour à une version précédente. Le chemin retrouve alors le même volume, restauré compris.
 
 ## Comment
 
@@ -41,7 +41,7 @@ Une sauvegarde qui échoue est notée sur le volume (avec l'erreur), devient un 
 **Restaurer…** liste les sauvegardes du volume (date, taille) ; en choisir une la restaure **dans un volume neuf** du node (`forgeyard-stack-<id>-<volume>-<date>`, ou `forgeyard-app-<id>-<chemin>-<empreinte>-<date>`) : le volume en service n'est jamais écrasé.
 
 - **Fichiers** : restic y remet les fichiers avec leurs propriétaires (uid et gid) et leurs droits, ceux du dossier lui-même compris : une app qui tourne avec son propre utilisateur peut continuer à y écrire.
-- **Postgres** : restic remet le dump dans un volume temporaire, puis un postgres de **la même image** que le service démarre sur le volume neuf (avec les `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `PGDATA` et l'utilisateur du service), et `pg_restore` y charge le dump. Le conteneur s'arrête proprement : le volume est prêt.
+- **Postgres** : restic remet le dump dans un volume temporaire, puis un postgres de **la même image** que le service (celle de la version retrouvée, après un retour à une version précédente) démarre sur le volume neuf (avec les `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `PGDATA` et l'utilisateur du service), et `pg_restore` y charge le dump. Le conteneur s'arrête proprement : le volume est prêt.
 
 Une fois prêt, **Utiliser ce volume** (avec confirmation) le met à la place du volume du projet : les services qui l'utilisent redémarrent dessus. L'ancien volume reste sur le node (supprimé avec le projet si on le demande alors). Le volume est marqué « restauré » sur la page du projet.
 

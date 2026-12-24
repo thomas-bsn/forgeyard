@@ -310,6 +310,7 @@ func lastSegment(image string) string {
 type Container struct {
 	ID     string `json:"Id"`
 	Name   string `json:"Name"`
+	Image  string `json:"Image"` // the ID of its image; Config.Image is the name it was created with
 	Config struct {
 		Image  string            `json:"Image"`
 		Labels map[string]string `json:"Labels"`
@@ -650,6 +651,24 @@ func (c *Client) PathExists(ctx context.Context, container, path string) (bool, 
 	}
 	resp.Body.Close()
 	return true, nil
+}
+
+// Image is the part of an image's inspection the agent uses.
+type Image struct {
+	ID          string   `json:"Id"`
+	RepoDigests []string `json:"RepoDigests"` // repo@sha256:…, for the registries it was pulled from
+}
+
+// InspectImage returns an image by ID, tag or digest.
+func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
+	var img Image
+	return img, c.get(ctx, "/images/"+ref+"/json", &img)
+}
+
+// TagImage gives an image, by its ID, a repo:tag name, taken from the image that had it.
+func (c *Client) TagImage(ctx context.Context, id, name string) error {
+	repo, tag, _ := strings.Cut(name, ":")
+	return c.call(ctx, http.MethodPost, "/images/"+id+"/tag?"+url.Values{"repo": {repo}, "tag": {tag}}.Encode(), nil, nil)
 }
 
 // RemoveImage deletes an image tag; Docker refuses while a container still uses it.

@@ -321,17 +321,28 @@ func (s *Server) Backups(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		list, err := s.store.ListBackupPolicies(ctx)
+		due, err := s.dueBackups(ctx, time.Now())
 		if err != nil {
 			s.logger.Error("listing backup policies failed", "err", err)
 			continue
 		}
-		for _, p := range list {
-			if backupDue(p, time.Now()) {
-				s.runBackup(ctx, p)
-			}
+		for _, p := range due {
+			s.runBackup(ctx, p)
 		}
 	}
+}
+
+// dueBackups lists the policies to run now. One whose path left its app's configuration waits: it goes on
+// when the path comes back, by an edit or a previous version.
+func (s *Server) dueBackups(ctx context.Context, now time.Time) ([]db.BackupPolicy, error) {
+	list, err := s.store.ListBackupPolicies(ctx)
+	return slices.DeleteFunc(list, func(p db.BackupPolicy) bool {
+		if !backupDue(p, now) {
+			return true
+		}
+		o, err := s.backupOwner(ctx, p)
+		return err == nil && o.App.ID != 0 && !slices.Contains(keptPaths(o.App), p.Volume)
+	}), err
 }
 
 // backupOwner is whose volumes are saved: a stack, or an app outside stacks. The other one is zero.
@@ -446,8 +457,9 @@ func postgresJob(a db.App, env map[string]string, dataPath, runAs string) *agent
 	if database == "" {
 		database = user
 	}
+	image, _ := runImage(a) // a restore needs the version that runs: a tag may have moved to another one
 	return &agentpb.Postgres{Container: "forgeyard-app-" + strconv.FormatInt(a.ID, 10), User: user, Database: database,
-		Password: env["POSTGRES_PASSWORD"], Image: a.Image, DataPath: dataPath, Pgdata: env["PGDATA"], RunAs: runAs}
+		Password: env["POSTGRES_PASSWORD"], Image: image, DataPath: dataPath, Pgdata: env["PGDATA"], RunAs: runAs}
 }
 
 // backupTarget is what a policy saves: a volume, and its postgres when it holds one's data.
@@ -671,19 +683,6 @@ func (s *Server) handleAppVolumes(w http.ResponseWriter, r *http.Request) {
 		out = append(out, info)
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// stopRemovedBackups turns off the policies of the volumes an app no longer has: they would fail every time.
-func (s *Server) stopRemovedBackups(ctx context.Context, a db.App) {
-	policies, err := s.store.ListAppBackupPolicies(ctx, nullInt(a.ID))
-	for _, p := range policies {
-		if !slices.Contains(keptPaths(a), p.Volume) {
-			err = errors.Join(err, s.store.DisableBackupPolicy(ctx, p.ID))
-		}
-	}
-	if err != nil {
-		s.logger.Warn("turning off the backups of removed volumes failed", "app", a.Name, "err", err)
-	}
 }
 
 // handlePutBackupPolicy sets a volume's backup schedule.

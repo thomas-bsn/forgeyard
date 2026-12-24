@@ -56,6 +56,8 @@ type App struct {
 	CpuMillis       int64
 	VolumeOverrides string
 	BackupKey       string
+	PinnedImage     string
+	DeployedBy      sql.NullInt64
 }
 
 type AppEvent struct {
@@ -71,6 +73,25 @@ type AppLogo struct {
 	AppID       int64
 	ContentType string
 	Data        []byte
+}
+
+type AppVersion struct {
+	ID          int64
+	AppID       int64
+	Generation  int64
+	NodeID      int64
+	Image       string
+	Dockerfile  string
+	ImageDigest string
+	Port        int64
+	EnvSealed   string
+	MemoryMb    int64
+	CpuMillis   int64
+	Volumes     string
+	Gpu         string
+	RunUser     string
+	DeployedBy  sql.NullInt64
+	OnlineAt    int64
 }
 
 type Avatar struct {
