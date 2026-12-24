@@ -213,6 +213,8 @@ func (s *Server) Handler(webFS fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/admin/topology", s.requireAdmin(s.handleTopology))
 	mux.HandleFunc("GET /api/admin/settings/agents", s.requireAdmin(s.handleGetAgentSettings))
 	mux.HandleFunc("PUT /api/admin/settings/agents", s.requireAdmin(s.handlePutAgentSettings))
+	mux.HandleFunc("GET /api/admin/settings/capacity", s.requireAdmin(s.handleGetCapacitySettings))
+	mux.HandleFunc("PUT /api/admin/settings/capacity", s.requireAdmin(s.handlePutCapacitySettings))
 	mux.HandleFunc("POST /api/apps", s.requireUser(s.handleCreateApp))
 	mux.HandleFunc("GET /api/apps/{id}", s.requireUser(s.handleGetApp))
 	mux.HandleFunc("PUT /api/apps/{id}", s.requireUser(s.handleUpdateApp))

@@ -1,6 +1,6 @@
 -- name: CreateApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, port, env_sealed, memory_mb, volumes, gpu, deployed_by, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, deployed_by, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetApp :one
@@ -40,8 +40,15 @@ SELECT * FROM apps WHERE node_id = ? ORDER BY id;
 -- name: CountAppsByNode :many
 SELECT node_id, COUNT(*) AS count FROM apps GROUP BY node_id;
 
+-- name: NodeReservations :one
+-- What the apps of a node reserve, stopped ones included, and the ones leaving it. Without a memory limit
+-- of its own (0), an app gets the agent's default.
+SELECT CAST(COALESCE(SUM(CASE memory_mb WHEN 0 THEN 512 ELSE memory_mb END), 0) AS INTEGER) AS memory_mb,
+    CAST(COALESCE(SUM(cpu_millis), 0) AS INTEGER) AS cpu_millis
+FROM apps WHERE node_id = ?1 OR moving_from = ?1;
+
 -- name: UpdateAppConfig :one
-UPDATE apps SET image = ?, dockerfile = ?, port = ?, env_sealed = ?, memory_mb = ?, volumes = ?, gpu = ?, pinned_image = ?, deployed_by = ?, generation = generation + 1, updated_at = ?
+UPDATE apps SET image = ?, dockerfile = ?, port = ?, env_sealed = ?, memory_mb = ?, cpu_millis = ?, volumes = ?, gpu = ?, pinned_image = ?, deployed_by = ?, generation = generation + 1, updated_at = ?
 WHERE id = ?
 RETURNING *;
 

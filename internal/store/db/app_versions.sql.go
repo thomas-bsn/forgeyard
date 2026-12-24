@@ -11,8 +11,8 @@ import (
 )
 
 const addAppVersion = `-- name: AddAppVersion :exec
-INSERT INTO app_versions (app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, volumes, gpu, deployed_by, online_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO app_versions (app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, deployed_by, online_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddAppVersionParams struct {
@@ -25,6 +25,7 @@ type AddAppVersionParams struct {
 	Port        int64
 	EnvSealed   string
 	MemoryMb    int64
+	CpuMillis   int64
 	Volumes     string
 	Gpu         string
 	DeployedBy  sql.NullInt64
@@ -42,6 +43,7 @@ func (q *Queries) AddAppVersion(ctx context.Context, arg AddAppVersionParams) er
 		arg.Port,
 		arg.EnvSealed,
 		arg.MemoryMb,
+		arg.CpuMillis,
 		arg.Volumes,
 		arg.Gpu,
 		arg.DeployedBy,
@@ -51,7 +53,7 @@ func (q *Queries) AddAppVersion(ctx context.Context, arg AddAppVersionParams) er
 }
 
 const getAppVersion = `-- name: GetAppVersion :one
-SELECT id, app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, volumes, gpu, deployed_by, online_at FROM app_versions WHERE id = ? AND app_id = ?
+SELECT id, app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, deployed_by, online_at FROM app_versions WHERE id = ? AND app_id = ?
 `
 
 type GetAppVersionParams struct {
@@ -73,6 +75,7 @@ func (q *Queries) GetAppVersion(ctx context.Context, arg GetAppVersionParams) (A
 		&i.Port,
 		&i.EnvSealed,
 		&i.MemoryMb,
+		&i.CpuMillis,
 		&i.Volumes,
 		&i.Gpu,
 		&i.DeployedBy,
@@ -82,7 +85,7 @@ func (q *Queries) GetAppVersion(ctx context.Context, arg GetAppVersionParams) (A
 }
 
 const latestAppVersion = `-- name: LatestAppVersion :one
-SELECT id, app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, volumes, gpu, deployed_by, online_at FROM app_versions WHERE app_id = ? ORDER BY id DESC LIMIT 1
+SELECT id, app_id, generation, node_id, image, dockerfile, image_digest, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, deployed_by, online_at FROM app_versions WHERE app_id = ? ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) LatestAppVersion(ctx context.Context, appID int64) (AppVersion, error) {
@@ -99,6 +102,7 @@ func (q *Queries) LatestAppVersion(ctx context.Context, appID int64) (AppVersion
 		&i.Port,
 		&i.EnvSealed,
 		&i.MemoryMb,
+		&i.CpuMillis,
 		&i.Volumes,
 		&i.Gpu,
 		&i.DeployedBy,
@@ -108,7 +112,7 @@ func (q *Queries) LatestAppVersion(ctx context.Context, appID int64) (AppVersion
 }
 
 const listAppVersions = `-- name: ListAppVersions :many
-SELECT app_versions.id, app_versions.app_id, app_versions.generation, app_versions.node_id, app_versions.image, app_versions.dockerfile, app_versions.image_digest, app_versions.port, app_versions.env_sealed, app_versions.memory_mb, app_versions.volumes, app_versions.gpu, app_versions.deployed_by, app_versions.online_at, CAST(COALESCE(users.display_name, '') AS TEXT) AS deployed_by_name
+SELECT app_versions.id, app_versions.app_id, app_versions.generation, app_versions.node_id, app_versions.image, app_versions.dockerfile, app_versions.image_digest, app_versions.port, app_versions.env_sealed, app_versions.memory_mb, app_versions.cpu_millis, app_versions.volumes, app_versions.gpu, app_versions.deployed_by, app_versions.online_at, CAST(COALESCE(users.display_name, '') AS TEXT) AS deployed_by_name
 FROM app_versions
 LEFT JOIN users ON users.id = app_versions.deployed_by
 WHERE app_versions.app_id = ?
@@ -140,6 +144,7 @@ func (q *Queries) ListAppVersions(ctx context.Context, appID int64) ([]ListAppVe
 			&i.AppVersion.Port,
 			&i.AppVersion.EnvSealed,
 			&i.AppVersion.MemoryMb,
+			&i.AppVersion.CpuMillis,
 			&i.AppVersion.Volumes,
 			&i.AppVersion.Gpu,
 			&i.AppVersion.DeployedBy,

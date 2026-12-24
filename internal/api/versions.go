@@ -64,7 +64,7 @@ func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 		}
 		if err := q.AddAppVersion(ctx, db.AddAppVersionParams{
 			AppID: a.ID, Generation: a.Generation, NodeID: nodeID, Image: a.Image, Dockerfile: a.Dockerfile, ImageDigest: v.GetImage(),
-			Port: a.Port, EnvSealed: a.EnvSealed, MemoryMb: a.MemoryMb, Volumes: a.Volumes, Gpu: a.Gpu, DeployedBy: a.DeployedBy, OnlineAt: time.Now().Unix(),
+			Port: a.Port, EnvSealed: a.EnvSealed, MemoryMb: a.MemoryMb, CpuMillis: a.CpuMillis, Volumes: a.Volumes, Gpu: a.Gpu, DeployedBy: a.DeployedBy, OnlineAt: time.Now().Unix(),
 		}); err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 }
 
 func (s *Server) sameVersion(v db.AppVersion, a db.App, digest string) (bool, error) {
-	if v.ImageDigest != digest || v.Image != a.Image || v.Dockerfile != a.Dockerfile || v.Port != a.Port || v.MemoryMb != a.MemoryMb || v.Volumes != a.Volumes || v.Gpu != a.Gpu {
+	if v.ImageDigest != digest || v.Image != a.Image || v.Dockerfile != a.Dockerfile || v.Port != a.Port || v.MemoryMb != a.MemoryMb || v.CpuMillis != a.CpuMillis || v.Volumes != a.Volumes || v.Gpu != a.Gpu {
 		return false, nil
 	}
 	was, err := s.openEnv(v.EnvSealed)
@@ -120,6 +120,7 @@ type appVersionResponse struct {
 	ImageDigest string      `json:"imageDigest"`
 	Port        int64       `json:"port"`
 	MemoryMB    int64       `json:"memoryMb"`
+	CPU         float64     `json:"cpuReservation,omitempty"` // in cores
 	Volumes     []string    `json:"volumes"`
 	GPU         *gpuRequest `json:"gpu,omitempty"`
 	Current     bool        `json:"current"`       // the last one that went online
@@ -153,7 +154,7 @@ func (s *Server) handleListAppVersions(w http.ResponseWriter, r *http.Request) {
 		as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
 		resp := appVersionResponse{
 			ID: v.ID, OnlineAt: v.OnlineAt, By: row.DeployedByName, Image: v.Image, Built: v.Dockerfile != "", ImageDigest: v.ImageDigest,
-			Port: v.Port, MemoryMB: v.MemoryMb, Volumes: appVolumes(as), GPU: appGpu(as),
+			Port: v.Port, MemoryMB: v.MemoryMb, CPU: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as),
 			Current: i == 0, Restorable: i != 0 || v.Generation != a.Generation,
 		}
 		if canUpdate {
@@ -223,39 +224,25 @@ func (s *Server) handleRestoreAppVersion(w http.ResponseWriter, r *http.Request)
 	as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
 	s.deployConfig(w, r, a, appInput{
 		Kind: a.Kind, Image: v.Image, Dockerfile: v.Dockerfile, Port: int(v.Port), Env: env,
-		MemoryMB: int(v.MemoryMb), Volumes: appVolumes(as), GPU: appGpu(as),
+		MemoryMB: int(v.MemoryMb), CPUReservation: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as),
 	}, &v)
 }
 
-// restoreVersion saves the checked configuration of a previous version and starts the app on it.
-func (s *Server) restoreVersion(w http.ResponseWriter, r *http.Request, params db.UpdateAppConfigParams) {
-	ctx := r.Context()
-	var a db.App
-	err := s.store.InTx(ctx, func(q *db.Queries) error {
-		current, err := q.UpdateAppConfig(ctx, params)
-		if err != nil {
-			return err
-		}
-		if len(appBinds(current)) > 0 && current.BindAuthorized == 0 {
-			return errBindRevoked // revoked meanwhile
-		}
-		// Like starting it: a crash-suspended app gets a fresh count.
-		if err := q.ClearCrashSuspension(ctx, params.ID); err != nil {
-			return err
-		}
-		a, err = q.SetAppRunning(ctx, db.SetAppRunningParams{Running: 1, UpdatedAt: params.UpdatedAt, ID: params.ID})
-		return err
-	})
-	if errors.Is(err, errBindRevoked) {
-		writeError(w, http.StatusConflict, err.Error())
-		return
+// startRestored starts an app on the version just restored, like starting it by hand.
+func startRestored(ctx context.Context, q *db.Queries, a db.App) (db.App, error) {
+	if len(appBinds(a)) > 0 && a.BindAuthorized == 0 {
+		return a, errBindRevoked // revoked meanwhile
 	}
-	if err != nil {
-		s.internalError(w, r, err)
-		return
+	if err := q.ClearCrashSuspension(ctx, a.ID); err != nil {
+		return a, err
 	}
+	return q.SetAppRunning(ctx, db.SetAppRunningParams{Running: 1, UpdatedAt: a.UpdatedAt, ID: a.ID})
+}
+
+// versionRestored finishes a rollback once it is saved.
+func (s *Server) versionRestored(w http.ResponseWriter, r *http.Request, a db.App) {
 	s.mu.Lock()
-	delete(s.crashes, a.ID)
+	delete(s.crashes, a.ID) // a crash-suspended app gets a fresh count
 	s.mu.Unlock()
 	source, built := runImage(a)
 	if built != "" {
@@ -263,6 +250,6 @@ func (s *Server) restoreVersion(w http.ResponseWriter, r *http.Request, params d
 	}
 	s.appEventBy(a.ID, currentUser(r).ID, eventInfo, "Retour à une version précédente par "+currentUser(r).DisplayName+" : "+source)
 	s.logger.Info("app version restored", "app", a.Name, "image", source, "by", currentUser(r).DisplayName)
-	s.push(ctx, a.NodeID)
+	s.push(r.Context(), a.NodeID)
 	s.writeApp(w, r, http.StatusOK, a, true)
 }

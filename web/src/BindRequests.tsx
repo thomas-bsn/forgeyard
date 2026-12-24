@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage, type BindRequest, type BindMount } from './api'
-import { t } from './i18n'
+import { formatNumber, t } from './i18n'
 
 // Getters: read in the current language at each use, not frozen at module load.
 const statusLabels: Record<string, string> = {
@@ -52,7 +52,7 @@ export function BindRequestDetail({ id, superadmin, onChange }: { id: number; su
       </div>}
       {validated && <div><h3>{t('Chemins vérifiés par l’agent')}</h3><p className="muted">{t('L’approbation vérifiera à nouveau les chemins.')}</p><ul>{validated.map((m,i) => <li key={i}>{m.service && <strong>{m.service}: </strong>}<code>{m.source}</code> → <code>{m.target}</code> ({m.readOnly ? t('lecture seule') : t('lecture / écriture')})</li>)}</ul></div>}
       {request.reason && <p><strong>{t('Motif :')}</strong> {request.reason}</p>}
-      <dl className="aside-facts"><dt>{t('Auteur')}</dt><dd>{request.authorName}</dd><dt>Node</dt><dd>{request.nodeName}</dd>{request.config.stack ? <><dt>Type</dt><dd>{t('Projet Compose')}</dd><dt>Services</dt><dd>{request.config.stack.compose.match(/^\s{2}[a-z0-9][a-z0-9_-]*:/gm)?.length ?? '—'}</dd></> : <><dt>{t('Source')}</dt><dd>{request.config.kind === 'sandbox' ? 'Sandbox · SSH' : request.config.dockerfile ? 'Dockerfile' : t('Image Docker')}</dd>{request.config.dockerfile ? <><dt>Dockerfile</dt><dd><pre className="mono">{request.config.dockerfile}</pre></dd></> : <><dt>Image</dt><dd>{request.config.image}</dd></>}<dt>Port</dt><dd>{request.config.kind === 'sandbox' ? t('Aucune adresse web') : request.config.port}</dd><dt>{t('Mémoire')}</dt><dd>{request.config.memoryMb} {t('Mo')}</dd></>}</dl>
+      <dl className="aside-facts"><dt>{t('Auteur')}</dt><dd>{request.authorName}</dd><dt>Node</dt><dd>{request.nodeName}</dd>{request.config.stack ? <><dt>Type</dt><dd>{t('Projet Compose')}</dd><dt>Services</dt><dd>{request.config.stack.compose.match(/^\s{2}[a-z0-9][a-z0-9_-]*:/gm)?.length ?? '—'}</dd></> : <><dt>{t('Source')}</dt><dd>{request.config.kind === 'sandbox' ? 'Sandbox · SSH' : request.config.dockerfile ? 'Dockerfile' : t('Image Docker')}</dd>{request.config.dockerfile ? <><dt>Dockerfile</dt><dd><pre className="mono">{request.config.dockerfile}</pre></dd></> : <><dt>Image</dt><dd>{request.config.image}</dd></>}<dt>Port</dt><dd>{request.config.kind === 'sandbox' ? t('Aucune adresse web') : request.config.port}</dd><dt>{t('Mémoire')}</dt><dd>{request.config.memoryMb} {t('Mo')}</dd>{!!request.config.cpuReservation && <><dt>{t('CPU réservé')}</dt><dd>{t('{n} cœurs', { n: formatNumber(request.config.cpuReservation) })}</dd></>}</>}</dl>
       {request.config.stack && <details className="field"><summary>{t('Compose soumis')}</summary><pre className="mono">{request.config.stack.compose}</pre></details>}
       {request.config.change && <p className="hint">{request.config.change.resourceType === 'stack' ? t('Modification de projet #{id}', { id: request.config.change.resourceId }) : t('Modification d’app #{id}', { id: request.config.change.resourceId })} · {t('node cible : {node}.', { node: request.nodeName })} {t('La configuration actuelle reste active jusqu’à l’approbation.')}</p>}
       <h3>{t('Montages demandés')}</h3>

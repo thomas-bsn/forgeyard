@@ -12,6 +12,7 @@ CREATE TABLE app_versions (
     port         INTEGER NOT NULL,
     env_sealed   TEXT NOT NULL,
     memory_mb    INTEGER NOT NULL,
+    cpu_millis   INTEGER NOT NULL,
     volumes      TEXT NOT NULL,
     gpu          TEXT NOT NULL,
     deployed_by  INTEGER REFERENCES users (id) ON DELETE SET NULL,

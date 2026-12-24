@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage, type App, type AppVersion } from './api'
 import { Modal } from './ui'
-import { formatDateTime, t } from './i18n'
+import { formatDateTime, formatNumber, t } from './i18n'
 
 const POLL_MS = 6000
 
@@ -134,6 +134,12 @@ function RestoreModal({ app, version: v, onClose, onRestored }: { app: App; vers
           <>
             <dt>{t('Mémoire')}</dt>
             <dd>{`${app.memoryMb} → ${v.memoryMb} ${t('Mo')}`}</dd>
+          </>
+        )}
+        {(v.cpuReservation ?? 0) !== (app.cpuReservation ?? 0) && (
+          <>
+            <dt>{t('CPU réservé')}</dt>
+            <dd>{`${formatNumber(app.cpuReservation ?? 0)} → ${t('{n} cœurs', { n: formatNumber(v.cpuReservation ?? 0) })}`}</dd>
           </>
         )}
         {!sameVolumes && (

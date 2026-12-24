@@ -3,10 +3,12 @@ package api
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/thomas-bsn/forgeyard/internal/agentpb"
+	"github.com/thomas-bsn/forgeyard/internal/version"
 )
 
 // online reports an app's current spec as online with an image, and waits until its versions match ok.
@@ -245,5 +247,50 @@ func TestRestoreVersionAccess(t *testing.T) {
 	exec(`UPDATE app_versions SET gpu = '' WHERE id = ?`, v1.ID)
 	if code := postJSON(t, bob, base+restore, struct{}{}, nil); code != http.StatusOK {
 		t.Errorf("contributor: %d", code)
+	}
+}
+
+func TestRestoreVersionOnAFullNode(t *testing.T) {
+	url, server, admin := setupCapacity(t)
+	fa := connectFakeAgent(t, url, server, admin, "nas", memory(2000), func(h *agentpb.Hello) { h.AgentVersion = version.Commit }) // 1800 MB and 1.8 CPU to reserve
+	var app, other appResponse
+	in := nginx("a", 1000, 0)
+	in.CPUReservation = 1.5
+	if code := postJSON(t, admin, url+"/api/apps", in, &app); code != http.StatusCreated {
+		t.Fatalf("create: %d", code)
+	}
+	base := url + "/api/apps/" + itoa(app.ID)
+	v1 := fa.online(t, admin, base, fa.lastSpec(t, app.ID, anySpec), "nginx@sha256:aaa", count(1))[0]
+	putJSON(t, admin, base, nginx("", 500, 0), nil)
+	restore := base + "/versions/" + itoa(v1.ID) + "/restore"
+
+	refused := func(in appInput, missing string) {
+		t.Helper()
+		if code := postJSON(t, admin, url+"/api/apps", in, &other); code != http.StatusCreated {
+			t.Fatalf("other app: %d", code)
+		}
+		var e errorResponse
+		if code := postJSON(t, admin, restore, struct{}{}, &e); code != http.StatusConflict || !strings.Contains(e.Error, missing) {
+			t.Fatalf("restore on a full node: %d %q", code, e.Error)
+		}
+		var now appResponse
+		get(t, admin, base, &now)
+		if now.MemoryMB != 500 || now.CPUReservation != 0 {
+			t.Fatalf("a refused rollback changed the app: %+v", now)
+		}
+		req, _ := http.NewRequest(http.MethodDelete, url+"/api/apps/"+itoa(other.ID), strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		if resp, err := admin.Do(req); err != nil || resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("delete: %v %v", resp, err)
+		}
+	}
+	refused(nginx("ram", 1200, 0), "400 MB of RAM")
+	busy := nginx("cpu", 100, 0)
+	busy.CPUReservation = 1
+	refused(busy, "0.7 CPU")
+
+	var back appResponse
+	if code := postJSON(t, admin, restore, struct{}{}, &back); code != http.StatusOK || back.MemoryMB != 1000 || back.CPUReservation != 1.5 {
+		t.Fatalf("restore with room: %d %+v", code, back)
 	}
 }

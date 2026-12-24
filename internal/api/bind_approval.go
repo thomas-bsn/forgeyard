@@ -173,7 +173,11 @@ func (s *Server) approveBindRequest(r *http.Request, row db.BindRequest) (result
 			} else if taken != 0 {
 				return errors.New("une app ou un projet porte déjà ce nom")
 			}
-			app, e = q.CreateApp(ctx, db.CreateAppParams{Name: in.Name, OwnerID: owner.ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), EnvSealed: row.EnvSealed, MemoryMb: int64(in.MemoryMB), DeployedBy: sql.NullInt64{Int64: owner.ID, Valid: true}, CreatedAt: now, UpdatedAt: now})
+			cpu, _ := cpuMillis(in.CPUReservation)
+			if e := s.checkRoom(ctx, q, node, reservation{int64(in.MemoryMB), cpu}); e != nil {
+				return e
+			}
+			app, e = q.CreateApp(ctx, db.CreateAppParams{Name: in.Name, OwnerID: owner.ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), EnvSealed: row.EnvSealed, MemoryMb: int64(in.MemoryMB), CpuMillis: cpu, DeployedBy: sql.NullInt64{Int64: owner.ID, Valid: true}, CreatedAt: now, UpdatedAt: now})
 			if e != nil {
 				return e
 			}

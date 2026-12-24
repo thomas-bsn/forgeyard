@@ -67,12 +67,13 @@ Les conteneurs externes ont le logo automatique de leur image.
 | Image | ex. `nginx:alpine` (`:latest` ajouté si pas de tag) ; ou un Dockerfile |
 | Port | Le port **dans** le conteneur (ex. 3000). Rempli tout seul avec celui que l'image déclare (`EXPOSE`), lu sur son registre sans la télécharger (`internal/registry`, réponses gardées 1 h), ou avec l'`EXPOSE` du Dockerfile. Tapé à la main, il n'est plus remplacé : le formulaire propose alors le port déclaré. Images privées ou registres du réseau local : pas de suggestion. Une fois l'app lancée, l'agent lit les ports TCP sur lesquels elle écoute vraiment (dans `/proc` de l'hôte, sans rien exécuter dans le conteneur, en ignorant ceux liés à `127.0.0.1`) : s'ils ne contiennent pas le port configuré, la page de l'app le signale (« Bad Gateway ») avec un bouton « Utiliser 3000 ». |
 | Variables | 100 max., stockées chiffrées |
-| Mémoire | 64 à 16384 Mo, 512 par défaut |
+| Mémoire | 64 à 16384 Mo, 512 par défaut. C'est la limite du conteneur, et ce que l'app réserve sur son node ([capacité](../nodes/README.md#capacité)) |
+| CPU réservé | Facultatif, en cœurs (0,5 = un demi-cœur) : gardé pour l'app sur son node, sans la limiter |
 
 ## Création
 
 1. Validation, puis vérification que `nom.domaine` n'existe pas déjà dans le DNS (sinon 409 : ce nom sert déjà à un autre site).
-2. **Placement** : un admin choisit la machine dans le formulaire ; sinon (et toujours pour un utilisateur), c'est la **machine recommandée** : celle qui a le plus de mémoire libre, puis le plus de CPU, puis le moins d'apps. Aucun node en ligne : refus.
+2. **Placement** : un admin choisit la machine dans le formulaire ; sinon (et toujours pour un utilisateur), c'est la **machine recommandée** : celle qui a le plus de mémoire libre, puis le plus de CPU, puis le moins d'apps. Si elle n'a plus assez de [place à réserver](../nodes/README.md#capacité), les autres sont essayées dans cet ordre ; un node choisi qui est plein est refusé. Aucun node en ligne, ou aucun avec assez de place : refus.
 3. Création de l'enregistrement DNS (si un fournisseur est configuré). En cas d'échec, l'app est annulée.
 4. Envoi de l'état voulu au node, qui télécharge (ou construit) l'image et lance le conteneur (voir [agent](../nodes/agent.md#réconciliation)).
 
@@ -80,7 +81,7 @@ Les conteneurs externes ont le logo automatique de leur image.
 
 | Action | Effet |
 |---|---|
-| Modifier | Image, port, variables, mémoire. Nouvelle version déployée sans coupure (voir ci-dessous). |
+| Modifier | Image, port, variables, mémoire, CPU réservé. Nouvelle version déployée sans coupure (voir ci-dessous). |
 | Démarrer / Redéployer | Re-télécharge l'image et déploie une nouvelle version sans coupure |
 | Arrêter | Arrête le conteneur (il est gardé) |
 | Configuration | Même fenêtre que la création : source (image ou Dockerfile), port, variables, mémoire ; enregistrer déploie la nouvelle version sans coupure |
@@ -159,12 +160,13 @@ Une app arrêtée, ou sans conteneur, est simplement recréée.
 L'onglet **Versions** de la page d'une app liste les **10 dernières versions vraiment mises en ligne**, avec leur date, leur source, leur auteur et celle en cours. **Revenir à cette version** la redéploie. Seulement pour les apps seules : un service de [projet](projects.md) suit le `docker-compose.yml` du projet.
 
 - **Ce qui compte comme version** : l'agent annonce une version quand le conteneur de la génération en cours est prêt (healthcheck « healthy », sinon 5 secondes de marche). Une modification dont le déploiement a échoué n'en est pas une, et relancer la même image avec la même configuration non plus. Une app déjà en place a sa première version dès que son agent est à jour ; un agent plus ancien n'en annonce aucune.
-- **Ce qui est gardé** : la source, l'image exacte (`nginx@sha256:…`, ou l'identifiant de l'image construite), le port, la mémoire, les chemins des volumes, la demande de GPU et les variables, chiffrées comme celles de l'app (table `app_versions`).
+- **Ce qui est gardé** : la source, l'image exacte (`nginx@sha256:…`, ou l'identifiant de l'image construite), le port, la mémoire, le CPU réservé, les chemins des volumes, la demande de GPU et les variables, chiffrées comme celles de l'app (table `app_versions`).
 - **Image publiée** : c'est l'empreinte de l'époque qui est relancée, même si le tag (`:latest`) a changé. Elle est gardée ensuite, au démarrage comme à la modification du reste de la configuration ; **Redéployer**, ou changer d'image, reprend le tag. Si le registre a supprimé cette image et que le node ne l'a plus, le déploiement échoue avec son erreur.
 - **Dockerfile** : l'image déjà construite est réutilisée si elle est encore sur le node, sinon elle est reconstruite, et le résultat peut différer (image de base, paquets, code téléchargé). Comme l'agent supprime l'image d'un Dockerfile remplacé, revenir à un **autre** Dockerfile reconstruit presque toujours.
 - **Volumes** : leurs données ne reviennent jamais en arrière, la confirmation le dit. Seule la liste des chemins gardés est celle de la version.
 - **Variables** : celles de la version sont rétablies. La confirmation donne les **noms** de celles qui changent, reviennent ou disparaissent, jamais les valeurs. Après un transfert, le nouveau propriétaire peut aussi rétablir les anciennes versions, donc leurs variables.
 - **Droits** : mêmes contrôles que modifier et démarrer (contributeur au moins ; un viewer voit la liste, sans les noms des variables). Un compte suspendu ou des bind mounts révoqués bloquent le retour ; les bind mounts ne font pas partie d'une version et restent ceux d'aujourd'hui. Si la demande de GPU change, il faut être propriétaire ou admin, et le node doit avoir ces GPU.
+- **Capacité** : une version qui réserve plus de RAM ou de CPU que l'app aujourd'hui est refusée si le node n'a plus la place, sans rien changer à l'app.
 - Le retour est un déploiement ordinaire : sans coupure, et l'ancienne version reste en ligne si celle-ci ne démarre pas. Il démarre une app arrêtée ou suspendue pour crashs.
 
 Code : `internal/api/versions.go`, `internal/agent/versions.go`, `web/src/Versions.tsx`.

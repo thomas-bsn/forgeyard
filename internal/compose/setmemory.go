@@ -48,7 +48,7 @@ func SetServiceMemory(src []byte, service string, mb int) ([]byte, error) {
 	if len(targets) == 0 {
 		// A limit the service only inherits would be shared: changing it here would change the others.
 		for _, kv := range pairs(svc) {
-			if kv.key == "mem_limit" || kv.key == "deploy" || (kv.key == "x-forgeyard" && own(resolve(kv.value), "memory") != nil) {
+			if kv.key == "mem_limit" || (kv.key == "deploy" && own(resolve(own(resolve(own(resolve(kv.value), "resources")), "limits")), "memory") != nil) || (kv.key == "x-forgeyard" && own(resolve(kv.value), "memory") != nil) {
 				return nil, errors.New("la mémoire de ce service vient d'une ancre YAML partagée : modifiez-la dans le docker-compose.yml")
 			}
 		}
@@ -119,7 +119,7 @@ func serviceMemoryMB(root *yaml.Node, service string) (int, error) {
 				mem.add(p, kv.value, "mem_limit", mb)
 			}
 		case "deploy":
-			p.deploy(kv.value, service, &mem)
+			p.deploy(kv.value, service, &mem, nil)
 		case "x-forgeyard":
 			if v := own(resolve(kv.value), "memory"); v != nil {
 				mb, err := strconv.Atoi(resolve(v).Value)
