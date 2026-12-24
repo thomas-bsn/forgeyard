@@ -34,6 +34,8 @@ Pour chaque app :
 - app arrêtée : conteneur arrêté (10 s pour s'arrêter proprement) ;
 - conteneur `forgeyard.app` qui n'est plus dans l'état voulu : supprimé.
 
+Les arrêts et les suppressions passent d'abord et n'attendent personne : les téléchargements et les constructions d'images se font à côté, et un nouvel état voulu est pris en compte même pendant qu'une nouvelle version démarre. Une construction dont l'app est arrêtée, suspendue, supprimée ou a changé de version est abandonnée. Une seule construction à la fois par node, 30 minutes au plus (autant pour un téléchargement).
+
 Réglages de chaque conteneur : réseau Docker `forgeyard`, redémarrage `unless-stopped`, limite mémoire (512 Mo par défaut) sans swap, pas de mode privilégié, `no-new-privileges`, logs limités à 3 × 10 Mo.
 
 Un service de [projet](../apps/projects.md) porte en plus le label `forgeyard.stack` : il est sur le réseau `forgeyard-stack-<id>` (alias : son nom de service ; le service exposé rejoint aussi `forgeyard`), avec sa commande, son healthcheck, sa politique de redémarrage et les volumes nommés du projet. L'agent traite les services après ce dont ils dépendent, et n'en crée un que quand ses dépendances sont prêtes (démarrée, `healthy` ou job terminé avec succès) ; sinon il le note en attente et revient 2 s plus tard, sans bloquer les autres apps. Un job (`restart: no`) n'est jamais relancé dans la même version. Les réseaux de projets qui ne servent plus sont supprimés ; à la suppression d'un projet, l'ordre `DropStack` enlève ses conteneurs, son réseau, et ses volumes si demandé.

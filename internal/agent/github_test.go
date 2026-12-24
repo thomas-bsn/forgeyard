@@ -165,7 +165,14 @@ func (d *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func newFakeDocker(t *testing.T) (*fakeDocker, *Reconciler, *bytes.Buffer) {
+// serveDocker gives a reconciler whose Docker is h.
+func serveDocker(t *testing.T, h http.Handler) *Reconciler {
+	t.Helper()
+	r, _ := serveDockerLogged(t, h)
+	return r
+}
+
+func serveDockerLogged(t *testing.T, h http.Handler) (*Reconciler, *bytes.Buffer) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "fy") // t.TempDir is too long a path for a socket on macOS
 	if err != nil {
@@ -176,8 +183,7 @@ func newFakeDocker(t *testing.T) (*fakeDocker, *Reconciler, *bytes.Buffer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &fakeDocker{}
-	srv := httptest.NewUnstartedServer(d)
+	srv := httptest.NewUnstartedServer(h)
 	srv.Listener.Close()
 	srv.Listener = lis
 	srv.Start()
@@ -187,7 +193,14 @@ func newFakeDocker(t *testing.T) (*fakeDocker, *Reconciler, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	log := &bytes.Buffer{}
-	return d, NewReconciler(dc, slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug}))), log
+	return NewReconciler(dc, slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelDebug}))), log
+}
+
+func newFakeDocker(t *testing.T) (*fakeDocker, *Reconciler, *bytes.Buffer) {
+	t.Helper()
+	d := &fakeDocker{}
+	r, log := serveDockerLogged(t, d)
+	return d, r, log
 }
 
 const testToken = "ghs_secret"
@@ -250,6 +263,20 @@ func TestGithubBuild(t *testing.T) {
 	}
 }
 
+// ensureNow is ensureApp with the time its image takes to come.
+func ensureNow(ctx context.Context, r *Reconciler, app *agentpb.AppSpec) error {
+	for {
+		if err := r.ensureApp(ctx, app, "proxy"); !errors.Is(err, errLater) {
+			return err
+		}
+		select {
+		case <-r.trigger:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // A failed build leaves the running container alone, even for an app whose container is replaced rather
 // than rolled out (volumes), and is not tried again until the next deployment.
 func TestGithubFailedBuildKeepsTheOldVersion(t *testing.T) {
@@ -258,7 +285,7 @@ func TestGithubFailedBuildKeepsTheOldVersion(t *testing.T) {
 	url, downloads := fakeGithub(t, tarball(t, file("r/Dockerfile")))
 	app := githubApp(url, testToken)
 	for range 2 {
-		err := r.ensureApp(context.Background(), app, "proxy")
+		err := ensureNow(context.Background(), r, app)
 		if err == nil || !strings.Contains(err.Error(), "make failed") {
 			t.Fatalf("failed build: %v", err)
 		}
@@ -277,7 +304,7 @@ func TestGithubFailedBuildKeepsTheOldVersion(t *testing.T) {
 		t.Errorf("status: %v", st[0])
 	}
 	app.Generation = 3
-	r.ensureApp(context.Background(), app, "proxy")
+	ensureNow(context.Background(), r, app)
 	if d.builds != 2 {
 		t.Errorf("a new deployment did not build again: %d", d.builds)
 	}

@@ -146,7 +146,7 @@ Les **volumes** gardent des dossiers du conteneur quand l'app est redéployée :
 
 ## Déploiement sans coupure
 
-Quand une app qui tourne change (redéploiement, nouvelle configuration), l'agent ne supprime pas l'ancien conteneur d'abord (sauf pour une app avec des volumes ou une sandbox, arrêtée puis relancée) :
+Quand une app qui tourne change (redéploiement, nouvelle configuration), l'agent ne supprime pas l'ancien conteneur d'abord (sauf pour une app avec des volumes ou une sandbox, arrêtée puis relancée une fois la nouvelle image sur le node) :
 
 1. il télécharge l'image pendant que l'ancien conteneur sert toujours ;
 2. il lance le nouveau à côté (état « Mise à jour sans coupure… ») et attend qu'il soit prêt : « healthy » si l'image a un `HEALTHCHECK`, sinon en marche depuis 5 secondes sans redémarrer (90 secondes au plus) ;

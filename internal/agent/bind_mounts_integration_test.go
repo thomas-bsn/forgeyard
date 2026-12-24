@@ -159,7 +159,7 @@ func TestApprovedBindChangeReplacesDockerAccess(t *testing.T) {
 	name := containerName(id)
 	t.Cleanup(func() { _ = dc.Remove(context.Background(), name) })
 	rec := NewReconciler(dc, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err := rec.ensureApp(ctx, app, "proxy"); err != nil {
+	if err := ensureNow(ctx, rec, app); err != nil {
 		t.Fatal(err)
 	}
 	code, out, err := dc.ExecRun(ctx, name, []string{"cat", "/files/note"})
@@ -167,7 +167,7 @@ func TestApprovedBindChangeReplacesDockerAccess(t *testing.T) {
 		t.Fatalf("before approval: %d %q %v", code, out, err)
 	}
 	app.BindMounts = []*agentpb.BindMount{{Source: second, Target: "/files", ReadOnly: false}}
-	if err := rec.ensureApp(ctx, app, "proxy"); err != nil {
+	if err := ensureNow(ctx, rec, app); err != nil {
 		t.Fatal(err)
 	}
 	code, out, err = dc.ExecRun(ctx, name, []string{"cat", "/files/note"})

@@ -51,8 +51,8 @@ func (r *Reconciler) buildGithub(ctx context.Context, app *agentpb.AppSpec) erro
 	if failed.image == app.GetImage() && failed.generation == app.GetGeneration() {
 		return failed.err
 	}
-	r.setProgress(app.GetId(), "building")
-	err := r.buildSource(ctx, app.GetImage(), src)
+	r.fetching(ctx, app.GetId(), "building")
+	err := r.oneBuild(ctx, func(ctx context.Context) error { return r.buildSource(ctx, app.GetImage(), src) })
 	if err != nil {
 		err = fmt.Errorf("construction de l'image : %w", err)
 	}
@@ -66,8 +66,6 @@ func (r *Reconciler) buildGithub(ctx context.Context, app *agentpb.AppSpec) erro
 }
 
 func (r *Reconciler) buildSource(ctx context.Context, image string, src *agentpb.GithubSource) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Hour) // a build that hangs would hold the node's other apps
-	defer cancel()
 	body, err := downloadSource(ctx, src)
 	if err != nil {
 		return err

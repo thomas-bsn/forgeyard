@@ -52,7 +52,7 @@ Une app existante passe à GitHub dans sa Configuration, par son propriétaire o
 - Un `Dockerfile` est obligatoire (pas encore de détection du langage).
 - Le constructeur classique de Docker est utilisé : pas de `RUN --mount` ni d'autres fonctions propres à BuildKit, et `.dockerignore` n'est pas appliqué.
 - Les sous-modules et les fichiers Git LFS ne sont pas téléchargés.
-- 2 Go et 200 000 fichiers au plus par dépôt.
+- 2 Go et 200 000 fichiers au plus par dépôt, 30 minutes au plus par construction.
 - L'agent du node doit être à jour, sinon Forgeyard refuse avec un message.
 - Une app avec des dossiers de l'hôte se crée d'abord depuis une image, puis passe à GitHub.
 

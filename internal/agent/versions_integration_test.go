@@ -42,7 +42,7 @@ func TestVersionImages(t *testing.T) {
 		if err := dc.Start(ctx, name); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.waitReady(ctx, name); err != nil {
+		if err := r.waitReady(ctx, name, func() bool { return true }); err != nil {
 			t.Fatal(err)
 		}
 		ct, err := dc.Inspect(ctx, name)
