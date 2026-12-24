@@ -4,13 +4,16 @@ SELECT * FROM backup_policies ORDER BY id;
 -- name: ListStackBackupPolicies :many
 SELECT * FROM backup_policies WHERE stack_id = ? ORDER BY id;
 
+-- name: ListAppBackupPolicies :many
+SELECT * FROM backup_policies WHERE app_id = ? ORDER BY id;
+
 -- name: GetBackupPolicy :one
 SELECT * FROM backup_policies WHERE id = ?;
 
 -- name: UpsertBackupPolicy :one
-INSERT INTO backup_policies (stack_id, volume, schedule, hour, keep, enabled, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (stack_id, volume) DO UPDATE SET schedule = excluded.schedule, hour = excluded.hour,
+INSERT INTO backup_policies (stack_id, app_id, volume, schedule, hour, keep, enabled, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT DO UPDATE SET schedule = excluded.schedule, hour = excluded.hour,
     keep = excluded.keep, enabled = excluded.enabled
 RETURNING *;
 
@@ -27,7 +30,7 @@ UPDATE backup_policies SET last_run_at = ?, last_status = 'running', last_error 
 UPDATE backup_policies SET last_status = ?, last_error = ?, last_snapshot = ? WHERE id = ?;
 
 -- name: CreateBackupRestore :one
-INSERT INTO backup_restores (policy_id, snapshot, volume, created_at) VALUES (?, ?, ?, ?) RETURNING *;
+INSERT INTO backup_restores (policy_id, snapshot, volume, node_id, created_at) VALUES (?, ?, ?, ?, ?) RETURNING *;
 
 -- name: FinishBackupRestore :exec
 UPDATE backup_restores SET status = ?, error = ? WHERE id = ?;

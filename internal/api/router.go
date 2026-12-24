@@ -15,6 +15,7 @@ import (
 	"github.com/thomas-bsn/forgeyard/internal/auth"
 	"github.com/thomas-bsn/forgeyard/internal/discord"
 	"github.com/thomas-bsn/forgeyard/internal/dns"
+	"github.com/thomas-bsn/forgeyard/internal/github"
 	"github.com/thomas-bsn/forgeyard/internal/nodes"
 	"github.com/thomas-bsn/forgeyard/internal/pki"
 	"github.com/thomas-bsn/forgeyard/internal/registry"
@@ -75,6 +76,7 @@ type Server struct {
 	httpClient     *http.Client // for Docker Hub logos
 	registryClient *http.Client // for the ports images expose
 	probeClient    *http.Client // requests an app's address, as a visitor would
+	github         *github.Client
 
 	mu          sync.Mutex
 	setupToken  string                // empty once setup is completed
@@ -93,6 +95,11 @@ type Server struct {
 
 	// backupMu runs one backup job at a time: restic's pruning locks the repository.
 	backupMu sync.Mutex
+
+	githubTokens    map[githubTokenKey]github.RepoToken // under mu
+	githubBigBodies chan struct{}                       // bounds the big webhook bodies held in memory
+	githubUserMu    sync.Mutex                          // one refresh of a user's token at a time
+	githubStatusMu  sync.Mutex                          // keeps commit statuses in order
 }
 
 // NewServer returns a Server. setupToken must be non-empty while the setup wizard has not been completed.
@@ -122,6 +129,9 @@ func NewServer(d Deps, setupToken string) *Server {
 		nodeReported:     make(map[int64]bool),
 		imagePorts:       make(map[string]imagePorts),
 		agentUpdateTried: make(map[int64]time.Time),
+		github:           github.NewClient(),
+		githubTokens:     make(map[githubTokenKey]github.RepoToken),
+		githubBigBodies:  make(chan struct{}, 4),
 
 		newDNSProvider: dns.New,
 		lookupHost:     net.DefaultResolver.LookupHost,
@@ -133,6 +143,8 @@ func NewServer(d Deps, setupToken string) *Server {
 	}
 	d.Nodes.Desired = s.desiredState
 	d.Nodes.StateChanged = s.onAppStateChange
+	d.Nodes.VersionOnline = s.recordVersion
+	d.Nodes.DeployFailed = s.deployFailed
 	d.Nodes.ExternalChanged = s.onExternalChange
 	d.Nodes.NodeChanged = s.onNodeChange
 	return s
@@ -212,12 +224,16 @@ func (s *Server) Handler(webFS fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/admin/topology", s.requireAdmin(s.handleTopology))
 	mux.HandleFunc("GET /api/admin/settings/agents", s.requireAdmin(s.handleGetAgentSettings))
 	mux.HandleFunc("PUT /api/admin/settings/agents", s.requireAdmin(s.handlePutAgentSettings))
+	mux.HandleFunc("GET /api/admin/settings/capacity", s.requireAdmin(s.handleGetCapacitySettings))
+	mux.HandleFunc("PUT /api/admin/settings/capacity", s.requireAdmin(s.handlePutCapacitySettings))
 	mux.HandleFunc("POST /api/apps", s.requireUser(s.handleCreateApp))
 	mux.HandleFunc("GET /api/apps/{id}", s.requireUser(s.handleGetApp))
 	mux.HandleFunc("PUT /api/apps/{id}", s.requireUser(s.handleUpdateApp))
 	mux.HandleFunc("POST /api/apps/{id}/{action}", s.requireUser(s.handleAppAction))
 	mux.HandleFunc("DELETE /api/apps/{id}", s.requireUser(s.handleDeleteApp))
 	mux.HandleFunc("GET /api/apps/{id}/logs", s.requireUser(s.handleAppLogs))
+	mux.HandleFunc("GET /api/apps/{id}/versions", s.requireUser(s.handleListAppVersions))
+	mux.HandleFunc("POST /api/apps/{id}/versions/{version}/restore", s.requireUser(s.handleRestoreAppVersion))
 	mux.HandleFunc("GET /api/apps/{id}/events", s.requireUser(s.handleAppEvents))
 	mux.HandleFunc("GET /api/apps/{id}/network", s.requireUser(s.handleAppNetwork))
 	mux.HandleFunc("POST /api/apps/{id}/network/test", s.requireUser(s.handleAppProbe))
@@ -258,6 +274,16 @@ func (s *Server) Handler(webFS fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/admin/settings/domain", s.requireSuperadmin(s.handleGetDomainSettings))
 	mux.HandleFunc("PUT /api/admin/settings/domain", s.requireSuperadmin(s.handlePutDomainSettings))
 	mux.HandleFunc("POST /api/admin/settings/domain/check", s.requireSuperadmin(s.handleCheckDomain))
+	mux.HandleFunc("GET /api/admin/settings/github", s.requireAdmin(s.handleGetGithubSettings))
+	mux.HandleFunc("POST /api/admin/settings/github/manifest", s.requireAdmin(s.handleGithubManifest))
+	mux.HandleFunc("DELETE /api/admin/settings/github", s.requireAdmin(s.handleDeleteGithubSettings))
+	mux.HandleFunc("GET /api/github/manifest/callback", s.requireAdmin(s.handleGithubManifestCallback))
+	mux.HandleFunc("GET /api/github", s.requireUser(s.handleGithubAccount))
+	mux.HandleFunc("DELETE /api/github", s.requireUser(s.handleGithubDisconnect))
+	mux.HandleFunc("GET /api/github/repos", s.requireUser(s.handleGithubRepos))
+	mux.HandleFunc("GET /api/github/connect", s.requireUser(s.handleGithubConnect))
+	mux.HandleFunc("GET /api/github/callback", s.requireUser(s.handleGithubCallback))
+	mux.HandleFunc("POST /api/github/webhook", s.handleGithubWebhook)
 	mux.HandleFunc("GET /api/stacks", s.requireUser(s.handleListStacks))
 	mux.HandleFunc("POST /api/stacks", s.requireUser(s.handleCreateStack))
 	mux.HandleFunc("POST /api/stacks/validate", s.requireUser(s.handleValidateStack))
@@ -274,6 +300,13 @@ func (s *Server) Handler(webFS fs.FS) http.Handler {
 	mux.HandleFunc("PUT /api/stacks/{id}/members/{user}", s.requireUser(s.handleSetStackMember))
 	mux.HandleFunc("DELETE /api/stacks/{id}/members/{user}", s.requireUser(s.handleRemoveStackMember))
 	mux.HandleFunc("POST /api/stacks/{id}/transfer", s.requireUser(s.handleTransferStack))
+	mux.HandleFunc("GET /api/apps/{id}/backups", s.requireUser(s.handleAppVolumes))
+	mux.HandleFunc("PUT /api/apps/{id}/backups/{volume}", s.requireUser(s.handlePutBackupPolicy))
+	mux.HandleFunc("DELETE /api/apps/{id}/backups/{volume}", s.requireUser(s.handleDeleteBackupPolicy))
+	mux.HandleFunc("POST /api/apps/{id}/backups/{volume}/run", s.requireUser(s.handleRunBackup))
+	mux.HandleFunc("GET /api/apps/{id}/backups/{volume}/snapshots", s.requireUser(s.handleListSnapshots))
+	mux.HandleFunc("POST /api/apps/{id}/backups/{volume}/restore", s.requireUser(s.handleRestoreBackup))
+	mux.HandleFunc("POST /api/apps/{id}/backups/{volume}/restores/{restore}/use", s.requireUser(s.handleUseRestore))
 	mux.HandleFunc("PUT /api/stacks/{id}/backups/{volume}", s.requireUser(s.handlePutBackupPolicy))
 	mux.HandleFunc("DELETE /api/stacks/{id}/backups/{volume}", s.requireUser(s.handleDeleteBackupPolicy))
 	mux.HandleFunc("POST /api/stacks/{id}/backups/{volume}/run", s.requireUser(s.handleRunBackup))

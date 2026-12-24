@@ -89,9 +89,9 @@ func (q *Queries) CreateStack(ctx context.Context, arg CreateStackParams) (Stack
 }
 
 const createStackApp = `-- name: CreateStackApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, port, env_sealed, memory_mb, stack_id, service, service_spec, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+INSERT INTO apps (id, name, owner_id, node_id, kind, image, port, env_sealed, memory_mb, cpu_millis, stack_id, service, service_spec, created_at, updated_at)
+VALUES ((SELECT last + 1 FROM app_ids), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user, cpu_millis, volume_overrides, backup_key, pinned_image, deployed_by, github, github_state
 `
 
 type CreateStackAppParams struct {
@@ -103,6 +103,7 @@ type CreateStackAppParams struct {
 	Port        int64
 	EnvSealed   string
 	MemoryMb    int64
+	CpuMillis   int64
 	StackID     int64
 	Service     string
 	ServiceSpec string
@@ -120,6 +121,7 @@ func (q *Queries) CreateStackApp(ctx context.Context, arg CreateStackAppParams) 
 		arg.Port,
 		arg.EnvSealed,
 		arg.MemoryMb,
+		arg.CpuMillis,
 		arg.StackID,
 		arg.Service,
 		arg.ServiceSpec,
@@ -158,6 +160,14 @@ func (q *Queries) CreateStackApp(ctx context.Context, arg CreateStackAppParams) 
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.RunUser,
+		&i.CpuMillis,
+		&i.VolumeOverrides,
+		&i.BackupKey,
+		&i.PinnedImage,
+		&i.DeployedBy,
+		&i.Github,
+		&i.GithubState,
 	)
 	return i, err
 }
@@ -217,7 +227,7 @@ func (q *Queries) GetStackLogoImage(ctx context.Context, stackID int64) (StackLo
 }
 
 const listStackApps = `-- name: ListStackApps :many
-SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized FROM apps WHERE stack_id = ? ORDER BY id
+SELECT id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user, cpu_millis, volume_overrides, backup_key, pinned_image, deployed_by, github, github_state FROM apps WHERE stack_id = ? ORDER BY id
 `
 
 func (q *Queries) ListStackApps(ctx context.Context, stackID int64) ([]App, error) {
@@ -260,6 +270,14 @@ func (q *Queries) ListStackApps(ctx context.Context, stackID int64) ([]App, erro
 			&i.Gpu,
 			&i.BindMounts,
 			&i.BindAuthorized,
+			&i.RunUser,
+			&i.CpuMillis,
+			&i.VolumeOverrides,
+			&i.BackupKey,
+			&i.PinnedImage,
+			&i.DeployedBy,
+			&i.Github,
+			&i.GithubState,
 		); err != nil {
 			return nil, err
 		}
@@ -603,10 +621,10 @@ func (q *Queries) UpdateStack(ctx context.Context, arg UpdateStackParams) (Stack
 }
 
 const updateStackApp = `-- name: UpdateStackApp :one
-UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, service_spec = ?, running = 1,
+UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, cpu_millis = ?, service_spec = ?, running = 1,
     generation = generation + 1, updated_at = ?
 WHERE id = ?
-RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized
+RETURNING id, name, owner_id, node_id, image, port, env_sealed, running, memory_mb, generation, dns_name, created_at, updated_at, public, logo_mode, logo_color, logo_updated_at, crash_suspended, moving_from, moved_at, dockerfile, kind, port_source, volumes, stack_id, service, service_spec, gpu, bind_mounts, bind_authorized, run_user, cpu_millis, volume_overrides, backup_key, pinned_image, deployed_by, github, github_state
 `
 
 type UpdateStackAppParams struct {
@@ -614,6 +632,7 @@ type UpdateStackAppParams struct {
 	Port        int64
 	EnvSealed   string
 	MemoryMb    int64
+	CpuMillis   int64
 	ServiceSpec string
 	UpdatedAt   int64
 	ID          int64
@@ -625,6 +644,7 @@ func (q *Queries) UpdateStackApp(ctx context.Context, arg UpdateStackAppParams) 
 		arg.Port,
 		arg.EnvSealed,
 		arg.MemoryMb,
+		arg.CpuMillis,
 		arg.ServiceSpec,
 		arg.UpdatedAt,
 		arg.ID,
@@ -661,12 +681,20 @@ func (q *Queries) UpdateStackApp(ctx context.Context, arg UpdateStackAppParams) 
 		&i.Gpu,
 		&i.BindMounts,
 		&i.BindAuthorized,
+		&i.RunUser,
+		&i.CpuMillis,
+		&i.VolumeOverrides,
+		&i.BackupKey,
+		&i.PinnedImage,
+		&i.DeployedBy,
+		&i.Github,
+		&i.GithubState,
 	)
 	return i, err
 }
 
 const updateStackAppPreserveRunning = `-- name: UpdateStackAppPreserveRunning :exec
-UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, service_spec = ?, generation = generation + 1, updated_at = ?
+UPDATE apps SET image = ?, port = ?, env_sealed = ?, memory_mb = ?, cpu_millis = ?, service_spec = ?, generation = generation + 1, updated_at = ?
 WHERE id = ?
 `
 
@@ -675,6 +703,7 @@ type UpdateStackAppPreserveRunningParams struct {
 	Port        int64
 	EnvSealed   string
 	MemoryMb    int64
+	CpuMillis   int64
 	ServiceSpec string
 	UpdatedAt   int64
 	ID          int64
@@ -686,6 +715,7 @@ func (q *Queries) UpdateStackAppPreserveRunning(ctx context.Context, arg UpdateS
 		arg.Port,
 		arg.EnvSealed,
 		arg.MemoryMb,
+		arg.CpuMillis,
 		arg.ServiceSpec,
 		arg.UpdatedAt,
 		arg.ID,

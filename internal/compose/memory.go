@@ -3,6 +3,7 @@ package compose
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -74,34 +75,49 @@ func (p *parser) memorySize(n *yaml.Node, what string) (int, bool) {
 	return mb, ok
 }
 
-// deploy reads deploy.resources.limits.memory; the rest of deploy is for Swarm, which Forgeyard is not.
-func (p *parser) deploy(n *yaml.Node, name string, mem *memorySources) {
-	const only = "seul deploy.resources.limits.memory est pris en charge"
-	path := []string{"resources", "limits", "memory"}
-	what := name + ".deploy"
-	for depth := 0; ; depth++ {
+// CPUMillis reads a number of cores ("0.5", 2) as thousandths of a core.
+func CPUMillis(cores float64) (int, bool) {
+	if !(cores >= 0.01 && cores <= 256) { // refuses NaN too
+		return 0, false
+	}
+	return int(math.Round(cores * 1000)), true
+}
+
+// deploy reads deploy.resources.limits.memory and deploy.resources.reservations.cpus (skipped when cpu is
+// nil); the rest of deploy is for Swarm, which Forgeyard is not.
+func (p *parser) deploy(n *yaml.Node, name string, mem *memorySources, cpu *int) {
+	// only gives the values of a mapping's keys, refusing the ones not listed.
+	only := func(n *yaml.Node, what string, keys ...string) map[string]*yaml.Node {
+		out := map[string]*yaml.Node{}
+		if n == nil {
+			return out
+		}
 		if n.Kind != yaml.MappingNode {
 			p.errorf(n, "%s : un objet est attendu", what)
-			return
+			return out
 		}
-		var next *yaml.Node
 		for _, kv := range pairs(n) {
-			if kv.key != path[depth] {
-				p.errorf(kv.keyN, "%s.%s n'est pas pris en charge : %s", what, kv.key, only)
+			if !slices.Contains(keys, kv.key) {
+				p.errorf(kv.keyN, "%s.%s n'est pas pris en charge : %s", what, kv.key, "seuls deploy.resources.limits.memory et deploy.resources.reservations.cpus sont pris en charge")
 				continue
 			}
-			next = kv.value
+			out[kv.key] = kv.value
 		}
-		if next == nil {
-			return
+		return out
+	}
+	what := name + ".deploy.resources"
+	resources := only(only(n, name+".deploy", "resources")["resources"], what, "limits", "reservations")
+	if v := only(resources["limits"], what+".limits", "memory")["memory"]; v != nil {
+		if mb, ok := p.memorySize(v, what+".limits.memory"); ok {
+			mem.add(p, v, "deploy.resources.limits.memory", mb)
 		}
-		what += "." + path[depth]
-		if depth == len(path)-1 {
-			if mb, ok := p.memorySize(next, what); ok {
-				mem.add(p, next, "deploy.resources.limits.memory", mb)
-			}
-			return
+	}
+	if v := only(resources["reservations"], what+".reservations", "cpus")["cpus"]; v != nil && cpu != nil {
+		cores, err := strconv.ParseFloat(p.scalar(v, what+".reservations.cpus"), 64)
+		millis, ok := CPUMillis(cores)
+		if err != nil || !ok {
+			p.errorf(v, "%s : un nombre de cœurs entre 0.01 et 256, par exemple 0.5", what+".reservations.cpus")
 		}
-		n = next
+		*cpu = millis
 	}
 }

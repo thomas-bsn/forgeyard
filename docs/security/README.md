@@ -4,7 +4,7 @@
 
 - **AES-256-GCM**, avec le nom du réglage comme donnée associée (une valeur chiffrée ne peut pas être recopiée dans un autre réglage).
 - Clé : `FORGEYARD_SECRET_KEY` (32 octets en base64), sinon `data/secret.key`, créé au premier démarrage (droits 0600).
-- Chiffrés : le Client Secret Discord, les identifiants du fournisseur DNS, les variables d'environnement des apps.
+- Chiffrés : le Client Secret Discord, les identifiants du fournisseur DNS, les variables d'environnement des apps, l'app GitHub (clé privée, secrets client et webhook) et les tokens GitHub des membres.
 - Jamais renvoyés à l'UI : elle sait seulement qu'une valeur est enregistrée.
 
 Garder la clé hors du volume de données (`FORGEYARD_SECRET_KEY`) protège les secrets d'une simple copie de la base.
@@ -31,11 +31,18 @@ TLS 1.3 mutuel avec la CA privée de Forgeyard, empreinte de la CA vérifiée av
 ## API
 
 - **CSRF** : toute requête d'écriture doit être en `Content-Type: application/json`, ce qu'un formulaire d'un autre site ne peut pas envoyer sans que le navigateur demande l'autorisation. Les cookies sont en SameSite=Lax.
-- Corps JSON limités à 1 Mo, champs inconnus refusés.
+- Corps JSON limités à 1 Mo, champs inconnus refusés (webhook GitHub : 25 Mo en 10 secondes au plus, et quatre à la fois au-delà de 1 Mo, pour que des requêtes non signées ne bloquent pas les push).
 - **Limitation** : 10 échecs de connexion ou de join par IP en 15 minutes.
 - **Proxies de confiance** : `X-Forwarded-For` / `-Proto` ne sont lus que s'ils viennent d'une IP de `FORGEYARD_TRUSTED_PROXIES` (par défaut `private` : loopback et réseaux privés) ; sinon ils sont effacés. L'IP du client sert à la limitation et à la liste des appareils connectés. Derrière le proxy Cloudflare, ajoutez `cloudflare` (ses plages publiées) : sinon c'est l'IP d'un serveur Cloudflare qui apparaît. Comme Caddy remplace `X-Forwarded-For` quand il ne fait pas confiance à Cloudflare, Forgeyard lit alors l'en-tête `CF-Connecting-IP`, seulement pour une requête venue d'une adresse Cloudflare. Ce n'est pas le défaut, car toute requête passant par Cloudflare pourrait alors choisir son IP.
 
 - **Requêtes vers des registres** : pour remplir le port d'une app, le server lit la config de l'image sur son registre. Le nom vient de l'utilisateur, alors ce client refuse les adresses non publiques (loopback, réseaux privés, link-local), y compris après une redirection ou pour le serveur de jetons.
+
+## GitHub
+
+- **Accès aux dépôts** : un membre prouve son compte par OAuth (`state` à usage unique, lié à sa session). Forgeyard demande à GitHub ce que ce compte peut lire : un numéro d'installation ou de dépôt reçu d'un formulaire ne suffit jamais. Il faut aussi que la personne qui a choisi le dépôt soit encore propriétaire de l'app.
+- **Webhook** : route publique, signature HMAC-SHA256 du corps brut comparée en temps constant avant toute lecture du contenu, livraisons déjà vues ignorées.
+- **Construction** : le node reçoit un token d'une heure, limité à un dépôt et à `contents: read`, seulement tant que la version n'est pas en ligne. Il n'est ni dans l'image, ni dans les arguments de build, ni dans les journaux. L'archive est vérifiée au passage (chemins et liens qui sortent du dépôt refusés, taille limitée).
+- Un `Dockerfile` exécute du code sur le node pendant la construction, comme un Dockerfile collé : qui peut pousser sur la branche le peut aussi.
 
 ## Passerelle SSH
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,11 +40,6 @@ func containerName(appID int64) string {
 	return "forgeyard-app-" + strconv.FormatInt(appID, 10)
 }
 
-// sandboxVolume keeps a sandbox's /root across redeployments; it goes with the app.
-func sandboxVolume(appID string) string {
-	return "forgeyard-sandbox-" + appID
-}
-
 // sandboxIdle keeps a sandbox's container running, and stops at once on docker stop.
 var sandboxIdle = []string{"sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done"}
 
@@ -53,23 +49,34 @@ type Reconciler struct {
 	logger         *slog.Logger
 	protectedPaths []string
 
-	mu         sync.Mutex
-	desired    *agentpb.DesiredState // nil until the control plane sent one: nothing is removed before
-	progress   map[int64]string      // app → "pulling" or "creating" while it happens
-	lastError  map[int64]string      // app → why its last deployment failed
-	cpuSeen    map[int64]cpuSample   // app → previous CPU counters, to compute use between two reports
-	failedOut  map[int64]string      // app → spec hash of a new version that did not start, not retried
-	waiting    map[int64]waitState   // service of a stack → why it has not started yet
-	relaysHash string                // the relays last written into Traefik's container
-	trigger    chan struct{}
+	mu          sync.Mutex
+	desired     *agentpb.DesiredState  // nil until the control plane sent one: nothing is removed before
+	progress    map[int64]string       // app → "pulling" or "creating" while it happens
+	lastError   map[int64]string       // app → why its last deployment failed
+	errorGen    map[int64]int64        // app → the generation lastError is about
+	cpuSeen     map[int64]cpuSample    // app → previous CPU counters, to compute use between two reports
+	failedOut   map[int64]string       // app → spec hash of a new version that did not start, not retried
+	failedBuild map[int64]buildFailure // app → its last build from GitHub, when it failed
+	waiting     map[int64]waitState    // service of a stack → why it has not started yet
+	ranImage    map[int64]ranImage     // app → the exact image of its container
+	bindAccess  map[int64]bindAccess   // app → what it can do in its host folders
+	relaysHash  string                 // the relays last written into Traefik's container
+	fetches     map[int64]*imageFetch  // app → its image being pulled or built
+	trigger     chan struct{}
+	building    chan struct{} // held by the build that runs
+
+	// Only used by the reconciliation itself.
+	settled *agentpb.DesiredState // the state whose stops and removals are applied
+	rolling string                // the container of a new version not in place yet
+	pending map[int64]bool        // apps this pass left for later: what depends on them waits
 }
 
 // NewReconciler returns a Reconciler; call Run to start it.
 func NewReconciler(dc *docker.Client, logger *slog.Logger) *Reconciler {
 	return &Reconciler{
-		dc: dc, logger: logger, trigger: make(chan struct{}, 1),
+		dc: dc, logger: logger, trigger: make(chan struct{}, 1), building: make(chan struct{}, 1), fetches: map[int64]*imageFetch{}, pending: map[int64]bool{},
 		progress: map[int64]string{}, lastError: map[int64]string{}, cpuSeen: map[int64]cpuSample{},
-		failedOut: map[int64]string{}, waiting: map[int64]waitState{},
+		failedOut: map[int64]string{}, errorGen: map[int64]int64{}, failedBuild: map[int64]buildFailure{}, waiting: map[int64]waitState{}, ranImage: map[int64]ranImage{}, bindAccess: map[int64]bindAccess{},
 	}
 }
 
@@ -78,10 +85,22 @@ func (r *Reconciler) SetDesired(d *agentpb.DesiredState) {
 	r.mu.Lock()
 	r.desired = d
 	r.mu.Unlock()
+	r.wake()
+}
+
+// wake makes the reconciliation look at the apps again soon.
+func (r *Reconciler) wake() {
 	select {
 	case r.trigger <- struct{}{}:
 	default:
 	}
+}
+
+// changed tells whether a newer desired state has come since one was settled.
+func (r *Reconciler) changed(since *agentpb.DesiredState) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.desired != since
 }
 
 // Run reconciles on every change and every 30 seconds, until ctx ends.
@@ -120,6 +139,64 @@ func (r *Reconciler) snapshot() *agentpb.DesiredState {
 	return proto.Clone(r.desired).(*agentpb.DesiredState)
 }
 
+// settle applies what must not wait: it gives up the fetches nobody wants any more, stops the apps to stop
+// and removes the containers of those that are gone.
+func (r *Reconciler) settle(ctx context.Context) *agentpb.DesiredState {
+	r.mu.Lock()
+	r.settled = r.desired
+	r.mu.Unlock()
+	if r.settled == nil {
+		return nil
+	}
+	d := proto.Clone(r.settled).(*agentpb.DesiredState)
+	r.dropStaleFetches(d)
+	wanted := map[string]bool{r.rolling: true}
+	known := map[string]bool{}
+	for _, app := range orderApps(d.GetApps()) {
+		wanted[containerName(app.GetId())] = true
+		known[strconv.FormatInt(app.GetId(), 10)] = true
+		if !app.GetRunning() {
+			r.deploy(ctx, app, d.GetIngress().GetMode())
+		}
+	}
+	existing, err := r.dc.ListByLabel(ctx, labelApp)
+	if err != nil {
+		r.logger.Error("listing app containers failed", "err", err)
+		return d
+	}
+	for _, name := range existing {
+		if !wanted[name] {
+			r.logger.Info("removing app container", "container", name)
+			ct, inspectErr := r.dc.Inspect(ctx, name)
+			if err := r.dc.Remove(ctx, name); err != nil {
+				r.logger.Error("removing app container failed", "container", name, "err", err)
+			} else if id, err := strconv.ParseInt(ct.Config.Labels[labelApp], 10, 64); inspectErr == nil && err == nil && !known[ct.Config.Labels[labelApp]] {
+				// Its images go, its volumes stay: see DropAppData.
+				if err := dropAppImages(ctx, r.dc, id); err != nil {
+					r.logger.Warn("removing the images of an app failed", "container", name, "err", err)
+				}
+				if strings.HasPrefix(ct.Config.Image, builtPrefix) { // built before images were labelled
+					r.removeImage(ctx, ct.Config.Image)
+				}
+			}
+		}
+	}
+	return d
+}
+
+// deploy brings one app in line with its spec and records how it went.
+func (r *Reconciler) deploy(ctx context.Context, app *agentpb.AppSpec, ingressMode string) {
+	err := r.ensureApp(ctx, app, ingressMode)
+	r.pending[app.GetId()] = errors.Is(err, errLater)
+	if errors.Is(err, errLater) {
+		return
+	}
+	r.setError(app, err)
+	if err != nil {
+		r.logger.Error("deploying app failed", "app", app.GetName(), "err", err)
+	}
+}
+
 func (r *Reconciler) setProgress(appID int64, step string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -130,21 +207,23 @@ func (r *Reconciler) setProgress(appID int64, step string) {
 	}
 }
 
-func (r *Reconciler) setError(appID int64, err error) {
+func (r *Reconciler) setError(app *agentpb.AppSpec, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err == nil {
-		delete(r.lastError, appID)
+		delete(r.lastError, app.GetId())
+		delete(r.errorGen, app.GetId())
 	} else {
-		r.lastError[appID] = err.Error()
+		r.lastError[app.GetId()], r.errorGen[app.GetId()] = err.Error(), app.GetGeneration()
 	}
 }
 
 func (r *Reconciler) reconcile(ctx context.Context) {
-	d := r.snapshot()
+	d := r.settle(ctx)
 	if d == nil {
 		return
 	}
+	state := r.settled // a rollout may settle a newer one
 	if err := r.dc.EnsureNetwork(ctx, networkName); err != nil {
 		r.logger.Error("creating the forgeyard network failed", "err", err)
 		return
@@ -160,45 +239,26 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	}
 
 	r.ensureStackNetworks(ctx, d.GetApps())
-	wanted := map[string]bool{}
 	waiting := false
 	for _, app := range orderApps(d.GetApps()) {
-		wanted[containerName(app.GetId())] = true
-		err := r.ensureApp(ctx, app, d.GetIngress().GetMode())
-		r.setError(app.GetId(), err)
-		if err != nil {
-			r.logger.Error("deploying app failed", "app", app.GetName(), "err", err)
+		if r.changed(state) {
+			r.wake() // start again from the new state, its stops first
+			return
 		}
+		if !app.GetRunning() {
+			continue // settled
+		}
+		r.deploy(ctx, app, d.GetIngress().GetMode())
 		r.mu.Lock()
 		w, ok := r.waiting[app.GetId()]
 		r.mu.Unlock()
-		waiting = waiting || (ok && !w.blocked)
+		if ok && !w.blocked {
+			waiting, r.pending[app.GetId()] = true, true
+		}
 	}
 	if waiting {
 		// A service waits for another one: look again soon rather than at the next resync.
-		time.AfterFunc(waitRetry, func() {
-			select {
-			case r.trigger <- struct{}{}:
-			default:
-			}
-		})
-	}
-
-	existing, err := r.dc.ListByLabel(ctx, labelApp)
-	if err != nil {
-		r.logger.Error("listing app containers failed", "err", err)
-		return
-	}
-	for _, name := range existing {
-		if !wanted[name] {
-			r.logger.Info("removing app container", "container", name)
-			ct, inspectErr := r.dc.Inspect(ctx, name)
-			if err := r.dc.Remove(ctx, name); err != nil {
-				r.logger.Error("removing app container failed", "container", name, "err", err)
-			} else if inspectErr == nil {
-				r.dropBuiltImage(ctx, ct.Config.Image) // its volumes stay: see DropAppData
-			}
-		}
+		time.AfterFunc(waitRetry, r.wake)
 	}
 }
 
@@ -222,9 +282,19 @@ func appHash(app *agentpb.AppSpec, ingressMode string) string {
 	if g := gpuHash(app.GetGpu()); g != "" {
 		parts = append(parts, g)
 	}
+	if c := app.GetCpuMillis(); c > 0 {
+		parts = append(parts, "cpu:"+strconv.FormatInt(c, 10))
+	}
 	if len(app.GetBindMounts()) > 0 {
 		raw, _ := proto.MarshalOptions{Deterministic: true}.Marshal(&agentpb.ValidateBindMounts{Mounts: app.GetBindMounts()})
 		parts = append(parts, string(raw), strconv.FormatBool(app.GetBindAuthorized()))
+	}
+	if o := app.GetVolumeOverrides(); len(o) > 0 {
+		raw, _ := json.Marshal(o) // sorted by key
+		parts = append(parts, "volumes:"+string(raw))
+	}
+	if app.GetUser() != "" {
+		parts = append(parts, "user:"+app.GetUser())
 	}
 	return specHash(parts...)
 }
@@ -257,6 +327,9 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 	hash := appHash(app, ingressMode)
 	if app.GetRunning() && len(app.GetBindMounts()) > 0 {
 		if err := r.checkAppBinds(ctx, app); err != nil {
+			r.mu.Lock()
+			r.dropFetch(app.GetId())
+			r.mu.Unlock()
 			_ = r.dc.Stop(ctx, name)
 			return fmt.Errorf("bind mounts : %w", err)
 		}
@@ -286,15 +359,20 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 		// versions must not write the same files: the running one stops first. A job runs anew.
 		if app.GetRunning() && ct.State.Running && len(app.GetVolumes()) == 0 && len(app.GetBindMounts()) == 0 && len(app.GetStack().GetVolumes()) == 0 &&
 			!app.GetSandbox() && !app.GetStack().GetJob() {
-			return r.rollOut(ctx, app, hash, ingressMode)
+			return r.rollOut(ctx, ct, app, hash, ingressMode)
+		}
+		// Fetching the image takes long and may fail: the running version goes once it is there. Not a job:
+		// what waits for the new one must not see the previous one completed.
+		if app.GetRunning() && !app.GetStack().GetJob() {
+			if err := r.imageReady(ctx, app, hash); err != nil {
+				return err
+			}
 		}
 		r.logger.Info("app changed, recreating its container", "app", app.GetName())
 		if err := r.dc.Remove(ctx, name); err != nil {
 			return err
 		}
-		if ct.Config.Image != app.GetImage() {
-			r.dropBuiltImage(ctx, ct.Config.Image)
-		}
+		r.retireImage(ctx, ct, app)
 		exists = false
 	}
 
@@ -302,10 +380,10 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 		if !app.GetRunning() {
 			return nil // a stopped app needs no container
 		}
-		defer r.setProgress(app.GetId(), "")
-		if err := r.fetchImage(ctx, app); err != nil {
+		if err := r.imageReady(ctx, app, hash); err != nil {
 			return err
 		}
+		defer r.setProgress(app.GetId(), "")
 		r.setProgress(app.GetId(), "creating")
 		if err := r.createContainer(ctx, name, app, hash, ingressMode); err != nil {
 			return err
@@ -332,27 +410,35 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 	return nil
 }
 
-// dropBuiltImage deletes an image the node built from an app's Dockerfile once no container uses it:
-// each Dockerfile gets its own tag, which would otherwise pile up. Pulled images are left alone.
-func (r *Reconciler) dropBuiltImage(ctx context.Context, image string) {
-	if !strings.HasPrefix(image, "forgeyard/") {
-		return
-	}
-	if err := r.dc.RemoveImage(ctx, image); err != nil {
-		r.logger.Warn("removing a built image failed", "image", image, "err", err)
-	}
-}
-
-// fetchImage gets an app's image on the node: built from its Dockerfile, or pulled.
+// fetchImage gets an app's image on the node: built from its Dockerfile or its GitHub repository, or pulled.
 func (r *Reconciler) fetchImage(ctx context.Context, app *agentpb.AppSpec) error {
+	if app.GetGithub() != nil {
+		if r.reuseBuiltImage(ctx, app) {
+			return nil
+		}
+		return r.buildGithub(ctx, app)
+	}
 	if app.GetDockerfile() != "" {
-		r.setProgress(app.GetId(), "building")
-		if err := r.dc.Build(ctx, app.GetImage(), app.GetDockerfile()); err != nil {
+		if r.reuseBuiltImage(ctx, app) {
+			return nil
+		}
+		r.fetching(ctx, app.GetId(), "building")
+		if err := r.oneBuild(ctx, func(ctx context.Context) error {
+			return r.dc.Build(ctx, app.GetImage(), app.GetDockerfile(), imageLabels(app))
+		}); err != nil {
 			return fmt.Errorf("construction de l'image : %w", err)
 		}
 		return nil
 	}
-	r.setProgress(app.GetId(), "pulling")
+	// A digest always names the same image: no need for its registry, which may have dropped it.
+	if strings.Contains(app.GetImage(), "@sha256:") {
+		if _, err := r.dc.InspectImage(ctx, app.GetImage()); err == nil {
+			return nil
+		}
+	}
+	r.fetching(ctx, app.GetId(), "pulling")
+	ctx, cancel := context.WithTimeout(ctx, pullTimeout)
+	defer cancel()
 	var auth *docker.RegistryAuth
 	if st := app.GetStack(); st != nil && st.GetRegistryServer() != "" {
 		auth = &docker.RegistryAuth{Server: st.GetRegistryServer(), Username: st.GetRegistryUsername(), Password: st.GetRegistryPassword()}
@@ -368,6 +454,9 @@ func appContainerConfig(app *agentpb.AppSpec, hash, ingressMode string) map[stri
 	if app.GetStack() != nil {
 		stackConfig(app, config, config["HostConfig"].(map[string]any), config["Labels"].(map[string]string))
 	}
+	if app.GetUser() != "" {
+		config["User"] = app.GetUser()
+	}
 	if binds := bindDockerMounts(app); len(binds) > 0 {
 		host := config["HostConfig"].(map[string]any)
 		existing, _ := host["Mounts"].([]map[string]any)
@@ -376,6 +465,11 @@ func appContainerConfig(app *agentpb.AppSpec, hash, ingressMode string) map[stri
 	// Without a GPU request, the container is created exactly as before: no DeviceRequests.
 	if g := app.GetGpu(); g != nil {
 		config["HostConfig"].(map[string]any)["DeviceRequests"] = gpuDeviceRequests(g)
+	}
+	// On top of Docker's default weight (1024), which the apps without a reservation have: reserving half a
+	// core must not give an app less than reserving nothing. 262144 is the most the kernel takes.
+	if c := app.GetCpuMillis(); c > 0 {
+		config["HostConfig"].(map[string]any)["CpuShares"] = min(1024+c*1024/1000, 262144)
 	}
 	return config
 }
@@ -407,7 +501,7 @@ func appContainer(app *agentpb.AppSpec, hash, ingressMode string) map[string]any
 	if app.GetSandbox() {
 		id := strconv.FormatInt(app.GetId(), 10)
 		labels[labelSandbox] = "true"
-		hostConfig["Mounts"] = append([]map[string]any{{"Type": "volume", "Source": sandboxVolume(id), "Target": "/root",
+		hostConfig["Mounts"] = append([]map[string]any{{"Type": "volume", "Source": mountedVolume(app, "/root", docker.SandboxVolume(app.GetId())), "Target": "/root",
 			"VolumeOptions": map[string]any{"Labels": map[string]string{labelApp: id, labelVolumePath: "/root"}}}}, volumeMounts(app)...)
 		return map[string]any{
 			"Image":            app.GetImage(),
@@ -655,6 +749,7 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 		}
 		st := &agentpb.AppStatus{AppId: app.GetId()}
 		r.mu.Lock()
+		st.ErrorGeneration = r.errorGen[app.GetId()]
 		progress, lastErr := r.progress[app.GetId()], r.lastError[app.GetId()]
 		wait, waiting := r.waiting[app.GetId()]
 		r.mu.Unlock()
@@ -680,6 +775,7 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 			st.State, st.Error = "error", err.Error()
 		default:
 			st.Error = lastErr
+			r.reportBindAccess(st, ct.ID)
 			if waiting {
 				// The running version stays until the next one can start.
 				st.WaitingFor = wait.reason
@@ -698,6 +794,7 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 			switch ct.State.Status {
 			case "running":
 				st.State = "running"
+				st.Online = r.onlineVersion(ctx, app, ct, d.GetIngress().GetMode())
 				r.sampleUsage(ctx, app.GetId(), ct, st)
 				st.ListeningPorts = listeningPorts(ct.State.Pid)
 			case "restarting":
@@ -723,6 +820,11 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 			delete(r.cpuSeen, id)
 		}
 	}
+	for id := range r.ranImage {
+		if !slices.ContainsFunc(d.GetApps(), func(a *agentpb.AppSpec) bool { return a.GetId() == id }) {
+			delete(r.ranImage, id)
+		}
+	}
 	r.mu.Unlock()
 	return out
 }
@@ -741,7 +843,7 @@ const (
 // carry the app's Traefik router, so Traefik spreads requests over both), the old one goes once the new one
 // is ready, and the new one takes the app's container name. A new version that does not start is removed
 // and the old one keeps serving.
-func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, ingressMode string) error {
+func (r *Reconciler) rollOut(ctx context.Context, old docker.Container, app *agentpb.AppSpec, hash, ingressMode string) error {
 	name := containerName(app.GetId())
 	next := name + "-next"
 	r.mu.Lock()
@@ -751,16 +853,13 @@ func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, in
 		return errors.New("la nouvelle version n'a pas démarré : l'ancienne reste en ligne (redéployez pour réessayer)")
 	}
 	r.dc.Remove(ctx, next) // a leftover from an interrupted rollout
-	oldImage := ""
-	if ct, err := r.dc.Inspect(ctx, name); err == nil {
-		oldImage = ct.Config.Image
-	}
-
-	defer r.setProgress(app.GetId(), "")
-	if err := r.fetchImage(ctx, app); err != nil {
+	if err := r.imageReady(ctx, app, hash); err != nil {
 		return err
 	}
+	defer r.setProgress(app.GetId(), "")
 	r.setProgress(app.GetId(), "deploying")
+	r.rolling = next
+	defer func() { r.rolling = "" }()
 	if err := r.createContainer(ctx, next, app, hash, ingressMode); err != nil {
 		return err
 	}
@@ -771,7 +870,17 @@ func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, in
 		}
 		return fmt.Errorf("démarrage de la nouvelle version : %w", err)
 	}
-	if err := r.waitReady(ctx, next); err != nil {
+	err := r.waitReady(ctx, next, func() bool {
+		// The wait is long: the other apps' stops do not wait for it, nor does this one's.
+		if !r.changed(r.settled) {
+			return true
+		}
+		return slices.ContainsFunc(r.settle(ctx).GetApps(), func(a *agentpb.AppSpec) bool { return a.GetId() == app.GetId() && a.GetRunning() })
+	})
+	if errors.Is(err, errLater) {
+		return errors.Join(err, r.dc.Remove(ctx, next))
+	}
+	if err != nil {
 		r.dc.Remove(ctx, next)
 		r.mu.Lock()
 		r.failedOut[app.GetId()] = hash
@@ -794,9 +903,7 @@ func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, in
 	if err := r.dc.Rename(ctx, next, name); err != nil {
 		return err
 	}
-	if oldImage != app.GetImage() {
-		r.dropBuiltImage(ctx, oldImage)
-	}
+	r.retireImage(ctx, old, app)
 	r.mu.Lock()
 	delete(r.failedOut, app.GetId())
 	r.mu.Unlock()
@@ -805,10 +912,13 @@ func (r *Reconciler) rollOut(ctx context.Context, app *agentpb.AppSpec, hash, in
 }
 
 // waitReady waits for a container to be ready: healthy when its image has a health check, otherwise
-// running for readyAfter without restarting.
-func (r *Reconciler) waitReady(ctx context.Context, name string) error {
+// running for readyAfter without restarting. It gives up with errLater once wanted says no.
+func (r *Reconciler) waitReady(ctx context.Context, name string, wanted func() bool) error {
 	deadline := time.Now().Add(readyTimeout)
 	for {
+		if !wanted() {
+			return errLater
+		}
 		ct, err := r.dc.Inspect(ctx, name)
 		if err != nil {
 			return err

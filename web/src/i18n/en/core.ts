@@ -187,4 +187,7 @@ export default {
   "Caddy, Nginx… les garde, et envoie les apps à Forgeyard.": "Caddy, Nginx… keeps them, and sends the apps to Forgeyard.",
   "Port où Forgeyard reçoit les apps": "Port where Forgeyard receives the apps",
   "Laissez 8090 sauf s’il est déjà pris.": "Keep 8090 unless it is already taken.",
+  "Compte GitHub connecté : vous pouvez fermer cet onglet et revenir à votre app.": "GitHub account connected: you can close this tab and go back to your app.",
+  "Ce lien de GitHub a expiré ou a déjà servi : recommencez.": "This link from GitHub has expired or was already used: try again.",
+  "GitHub n’a pas abouti : recommencez, ou demandez à un admin de regarder les journaux du serveur.": "GitHub did not complete: try again, or ask an admin to look at the server’s logs.",
 } satisfies Record<string, string>

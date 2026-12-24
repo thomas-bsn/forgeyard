@@ -8,14 +8,16 @@ Une app ou un projet a un **propriétaire** (`owner_id`) et, en plus, des **memb
 
 | | viewer | contributor | owner (et admin) |
 |---|---|---|---|
-| état, événements, usage, réseau, logs | oui | oui | oui |
-| déployer, redémarrer, arrêter, modifier la config, l'image, les variables, le logo, les sauvegardes | | oui | oui |
+| état, événements, versions, usage, réseau, logs | oui | oui | oui |
+| déployer, revenir à une version, redémarrer, arrêter, modifier la config, l'image, les variables, le logo, les sauvegardes | | oui | oui |
 | voir le compose, le Dockerfile et les noms des variables | | oui | oui |
 | afficher les valeurs des variables | | | oui (tracé dans les événements) |
 | supprimer, renommer, publier sur le profil, déplacer | | | oui |
 | restaurer une sauvegarde, shell (terminal, SSH, SFTP) | | | oui |
 | gérer les membres, transférer la propriété | | | oui |
+| choisir ou changer le dépôt [GitHub](github.md) dont l'app est construite | | | oui, avec un compte GitHub connecté qui lit ce dépôt |
 | changer bind mounts, GPU ou node | | | oui, par la demande approuvée par le superadmin |
+| changer l'utilisateur d'une app ou d'un service de projet qui a des dossiers de l'hôte | | | oui |
 
 Le terminal d'un conteneur de l'admin et l'approbation des bind mounts restent réservés au superadmin.
 
@@ -49,7 +51,7 @@ Les valeurs ne sont **plus renvoyées** par `GET /api/apps/{id}` ni `GET /api/st
 
 ## Transfert et suppression
 
-- Le transfert (`POST …/transfer`) donne l'app ou le projet, et ses services, à un autre compte actif. L'ancien propriétaire ne garde aucun accès. Les demandes de bind mounts en cours de l'ancien propriétaire ne sont pas déplacées.
+- Le transfert (`POST …/transfer`) donne l'app ou le projet, et ses services, à un autre compte actif. L'ancien propriétaire ne garde aucun accès. Donnée à un compte suspendu, l'app s'arrête. Les demandes de bind mounts en cours de l'ancien propriétaire ne sont pas déplacées.
 - Supprimer une app ou un projet supprime ses membres (déclencheurs SQL, quel que soit le chemin de suppression).
 - Ajouts, retraits, changements de rôle, transferts et affichages des variables sont inscrits dans les événements de l'app (`app_events.actor_id` garde l'auteur).
 

@@ -201,6 +201,7 @@ message Postgres {
   string image = 5;
   string data_path = 6; // where its data volume is mounted: the restore container mounts the new volume there
   string pgdata = 7;    // its PGDATA, when the service sets one
+  string run_as = 8;    // the user its container runs as, when set: the restored files must be that user's
 }
 
 message BackupResult {
@@ -241,6 +242,8 @@ message Hello {
   // self_update: the agent runs in a container it can replace (not one Docker Compose manages).
   bool self_update = 3;
   bool bind_mounts = 4; // agent enforces approved bind mounts and validates host paths
+  bool github = 24;     // agent builds AppSpec.github; an older one would pull the image's name from Docker Hub
+  bool app_backups = 22; // agent mounts volume_overrides, and does not back up a missing volume as an empty one
 }
 
 message NodeInfo {
@@ -328,6 +331,29 @@ message AppSpec {
   repeated BindMount bind_mounts = 17;
   bool bind_authorized = 18;
   repeated string protected_host_paths = 19;
+  // volume_overrides: path → the Docker volume mounted there instead of the app's own, after a restored one
+  // took its place.
+  map<string, string> volume_overrides = 22;
+  string user = 20; // the container's user, uid or uid:gid; empty: the image's own
+  // cpu_millis: the CPU it reserves, in thousandths of a core, its weight when the CPU is short; 0 for none.
+  int64 cpu_millis = 21;
+  // built_image: the ID of an image already built from dockerfile, run again if it is still on the node
+  // (going back to a previous version); otherwise the node builds it again.
+  string built_image = 23;
+  // github: when set, the node builds the image, tagged image, from a commit of a GitHub repository.
+  GithubSource github = 24;
+}
+
+// GithubSource is the code an image is built from. Only the image's name, which follows the commit and the
+// paths, counts as the app's version: the token changes without a redeployment.
+message GithubSource {
+  string tarball_url = 1;
+  // token reads the contents of this repository only, for an hour at most. Empty once the version is online,
+  // or when GitHub gave none: error then says why.
+  string token = 2;
+  string error = 3;
+  string context = 4;    // the folder sent to the build, from the root of the repository; empty for the root
+  string dockerfile = 5; // its path from the root of the repository
 }
 
 message GpuRequest {
@@ -414,6 +440,27 @@ message AppStatus {
   // them, and the container's own CPU limit in cores (0 without one).
   double cpu_cores = 13;
   double cpu_limit = 14;
+  // What the app's main process may do in its approved host folders, once checked, and as whom (uid:gid).
+  repeated BindAccess bind_access = 15;
+  string run_as = 16;
+  // online: the version that went online, once the app's current spec runs and is ready. Not set while a
+  // previous version still serves.
+  OnlineVersion online = 17;
+  // error_generation: the AppSpec.generation whose deployment gave error, 0 without one.
+  int64 error_generation = 24;
+}
+
+// BindAccess is what an app can do in one of its bind mounts: ok, denied, or unknown when it could not be
+// checked; write is empty for a read-only mount.
+message BindAccess {
+  string target = 1;
+  string read = 2;
+  string write = 3;
+}
+
+message OnlineVersion {
+  int64 generation = 1; // AppSpec.generation
+  string image = 2;     // what it runs: repo@sha256:… when pulled, the image's ID when built on the node
 }
 
 message StartLogs {

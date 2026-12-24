@@ -40,7 +40,7 @@ func giveRole(t *testing.T, server *Server, kind string, id int64, u db.User, ro
 var (
 	viewerActions      = []action{actView, actLogs}
 	contributorActions = []action{actUpdate, actDeploy, actProbe, actLogo, actBackupConfig, actBackupRun}
-	ownerActions       = []action{actRestore, actPublish, actShell, actDelete, actMove, actRevokeBinds, actMembers, actEnvReveal, actTransferOwner, actGrantHost}
+	ownerActions       = []action{actRestore, actPublish, actShell, actDelete, actMove, actRevokeBinds, actMembers, actEnvReveal, actTransferOwner, actGithub, actGrantHost}
 )
 
 func TestCanRoleMatrix(t *testing.T) {
@@ -137,7 +137,7 @@ var unguardedResourceRoutes = map[string]bool{
 }
 
 // TestEveryResourceRouteNamesItsAction fails when a route on /apps/{id} or /stacks/{id} loads the resource
-// without going through appFromPath, stackFromPath or policyFromPath, which is how a new handler would skip
+// without going through appFromPath, stackFromPath or a helper that calls them, which is how a new handler would skip
 // the access check.
 func TestEveryResourceRouteNamesItsAction(t *testing.T) {
 	routerSrc, err := os.ReadFile("router.go")
@@ -178,7 +178,7 @@ func TestEveryResourceRouteNamesItsAction(t *testing.T) {
 		}
 	}
 
-	guards := []string{"s.appFromPath(", "s.stackFromPath(", "s.policyFromPath("}
+	guards := []string{"s.appFromPath(", "s.stackFromPath(", "s.policyFromPath(", "s.standaloneApp("}
 	for name, path := range handlers {
 		if unguardedResourceRoutes[name] {
 			continue
@@ -189,7 +189,7 @@ func TestEveryResourceRouteNamesItsAction(t *testing.T) {
 			continue
 		}
 		if !slices.ContainsFunc(guards, func(g string) bool { return strings.Contains(body, g) }) {
-			t.Errorf("%s (%s) does not load its resource through appFromPath, stackFromPath or policyFromPath", name, path)
+			t.Errorf("%s (%s) does not load its resource through appFromPath, stackFromPath, policyFromPath or standaloneApp", name, path)
 		}
 	}
 }

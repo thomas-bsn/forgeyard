@@ -502,6 +502,17 @@ func TestStackIDsAreNotReused(t *testing.T) {
 	if second.ID == first.ID || second.Volumes[0].Docker == first.Volumes[0].Docker {
 		t.Fatalf("the new stack would get the old one's volume: %s", second.Volumes[0].Docker)
 	}
+	// Nor are the ids of its services, by a standalone app or by another project.
+	if second.Services[0].ID == first.Services[0].ID {
+		t.Fatalf("the new service has the id of the deleted one: %d", first.Services[0].ID)
+	}
+	if code := del(t, admin, url+"/api/stacks/"+itoa(second.ID)); code != http.StatusNoContent {
+		t.Fatalf("delete: %d", code)
+	}
+	var app appResponse
+	if code := postJSON(t, admin, url+"/api/apps", appInput{Name: "alone", Image: "nginx", Port: 80}, &app); code != http.StatusCreated || app.ID <= second.Services[0].ID {
+		t.Fatalf("app after a deleted project: %d, id %d", code, app.ID)
+	}
 }
 
 func TestStackRegistryLogin(t *testing.T) {
@@ -566,6 +577,107 @@ func TestStackServiceUser(t *testing.T) {
 	var bad stackErrors
 	if code := postJSON(t, admin, url+"/api/stacks", stackInput{Name: "badrun", Compose: compose(`"a:b:c"`)}, &bad); code != http.StatusBadRequest || len(bad.Errors) != 1 || bad.Errors[0].Line != 4 {
 		t.Fatalf("bad user: %d %+v", code, bad)
+	}
+}
+
+// setupBindStack is a public project of lea's whose web service has an approved host folder.
+func setupBindStack(t *testing.T) (base string, server *Server, superadmin, owner *http.Client, node *fakeAgent, st stackResponse, compose func(user string) string) {
+	t.Helper()
+	base, server, superadmin, _ = setupStackServer(t)
+	node = connectFakeAgent(t, base, server, superadmin, "bind-node", func(h *agentpb.Hello) { h.BindMounts = true })
+	node.desired(t)
+	states := answerBindChecks(node, func(check *agentpb.ValidateBindMounts) *agentpb.BindValidationResult {
+		return &agentpb.BindValidationResult{Mounts: check.Mounts}
+	})
+	go func() {
+		for range states {
+		}
+	}()
+	owner = bindTestUser(t, server, base, "lea", "user")
+	compose = func(user string) string {
+		return "services:\n  web:\n    image: nginx:alpine\n    user: \"" + user + "\"\n    volumes:\n      - /srv/secret:/site:ro\n    x-forgeyard:\n      expose: { port: 80 }\n"
+	}
+	var request bindRequestResponse
+	if code := postJSON(t, owner, base+"/api/bind-requests", map[string]any{"nodeId": node.nodeID, "stack": map[string]any{"name": "media", "compose": compose("1000:1000")}}, &request); code != http.StatusCreated {
+		t.Fatalf("submit: %d", code)
+	}
+	if code := postJSON(t, superadmin, base+"/api/admin/bind-requests/"+itoa(request.ID)+"/approve", struct{}{}, &request); code != http.StatusOK || request.StackID == 0 {
+		t.Fatalf("approve: %d %+v", code, request)
+	}
+	if code := get(t, owner, base+"/api/stacks/"+itoa(request.StackID), &st); code != http.StatusOK || len(st.Services) != 1 {
+		t.Fatalf("project: %d %+v", code, st)
+	}
+	return base, server, superadmin, owner, node, st, compose
+}
+
+// Another member sees the public services of a project, never the host folders they mount.
+func TestStackHidesHostFoldersFromOtherMembers(t *testing.T) {
+	base, server, _, owner, node, st, _ := setupBindStack(t)
+	other := bindTestUser(t, server, base, "marc", "user")
+	url := base + "/api/stacks/" + itoa(st.ID)
+	for _, status := range []*agentpb.AppStatus{{State: "pulling"}, {State: "error", Error: "source inaccessible /srv/secret"}} {
+		status.AppId = st.Services[0].ID
+		if err := node.stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_AppStatuses{AppStatuses: &agentpb.AppStatuses{Apps: []*agentpb.AppStatus{status}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for st.Services[0].Error == "" {
+		if time.Now().After(deadline) {
+			t.Fatalf("the owner sees no error: %+v", st)
+		}
+		time.Sleep(10 * time.Millisecond)
+		get(t, owner, url, &st)
+	}
+	if len(st.Services[0].BindMounts) != 1 {
+		t.Fatalf("the owner sees the folder: %+v", st)
+	}
+	var raw map[string]any
+	if code := get(t, other, url, &raw); code != http.StatusOK || len(raw["services"].([]any)) != 1 || strings.Contains(fmt.Sprint(raw), "/srv/secret") {
+		t.Fatalf("another member: %d %v", code, raw)
+	}
+	// Nor does the activity shown on the owner's profile.
+	var p struct{ Activity []memberActivity }
+	for !strings.Contains(fmt.Sprint(p), "Erreur") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no error in the activity: %+v", p)
+		}
+		time.Sleep(10 * time.Millisecond)
+		get(t, other, base+"/api/members/"+itoa(st.Services[0].OwnerID), &p)
+	}
+	if strings.Contains(fmt.Sprint(p), "/srv/secret") {
+		t.Fatalf("profile: %+v", p)
+	}
+}
+
+// The user of a service decides what it can do in its host folders: as for an app, a contributor does not
+// change it.
+func TestStackServiceUserWithHostFolders(t *testing.T) {
+	base, server, superadmin, owner, _, st, compose := setupBindStack(t)
+	url := base + "/api/stacks/" + itoa(st.ID)
+	viewer, contributor := bindTestUser(t, server, base, "vera", "user"), bindTestUser(t, server, base, "carl", "user")
+	for name, role := range map[string]string{"vera": "viewer", "carl": "contributor"} {
+		u, err := server.store.GetUserByUsername(context.Background(), nullString(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		giveRole(t, server, "stack", st.ID, u, role)
+	}
+	for _, c := range []struct {
+		who    string
+		client *http.Client
+		user   string
+		code   int
+	}{
+		{"viewer", viewer, "0:0", http.StatusForbidden},
+		{"contributor", contributor, "0:0", http.StatusForbidden},
+		{"contributor, same user", contributor, "1000:1000", http.StatusOK},
+		{"owner", owner, "1001:1001", http.StatusOK},
+		{"admin", superadmin, "1002:1002", http.StatusOK},
+	} {
+		if code := putJSON(t, c.client, url, stackInput{Compose: compose(c.user)}, nil); code != c.code {
+			t.Errorf("%s: %d, want %d", c.who, code, c.code)
+		}
 	}
 }
 

@@ -251,7 +251,7 @@ func (c *Client) PullAs(ctx context.Context, image string, auth *RegistryAuth) e
 // Build builds an image from a Dockerfile alone, without other files: COPY and ADD of local files fail, the
 // Dockerfile fetches what it needs (RUN git clone, ADD of a URL…). The base images are pulled again so
 // that a rebuild picks up their updates. A failed build's error ends with the last lines of its output.
-func (c *Client) Build(ctx context.Context, tag, dockerfile string) error {
+func (c *Client) Build(ctx context.Context, tag, dockerfile string, labels map[string]string) error {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	if err := tw.WriteHeader(&tar.Header{Name: "Dockerfile", Mode: 0o644, Size: int64(len(dockerfile)), ModTime: time.Unix(0, 0)}); err != nil {
@@ -263,8 +263,14 @@ func (c *Client) Build(ctx context.Context, tag, dockerfile string) error {
 	if err := tw.Close(); err != nil {
 		return err
 	}
-	q := url.Values{"t": {tag}, "pull": {"1"}, "rm": {"1"}, "forcerm": {"1"}}
-	resp, err := c.doRaw(ctx, http.MethodPost, "/build?"+q.Encode(), "application/x-tar", &buf)
+	return c.BuildContext(ctx, tag, "Dockerfile", &buf, labels)
+}
+
+// BuildContext is Build with other files: a tar archive holding them and the Dockerfile, at that path.
+func (c *Client) BuildContext(ctx context.Context, tag, dockerfile string, archive io.Reader, labels map[string]string) error {
+	rawLabels, _ := json.Marshal(labels)
+	q := url.Values{"t": {tag}, "dockerfile": {dockerfile}, "pull": {"1"}, "rm": {"1"}, "forcerm": {"1"}, "labels": {string(rawLabels)}}
+	resp, err := c.doRaw(ctx, http.MethodPost, "/build?"+q.Encode(), "application/x-tar", archive)
 	if err != nil {
 		return err
 	}
@@ -310,6 +316,7 @@ func lastSegment(image string) string {
 type Container struct {
 	ID     string `json:"Id"`
 	Name   string `json:"Name"`
+	Image  string `json:"Image"` // the ID of its image; Config.Image is the name it was created with
 	Config struct {
 		Image  string            `json:"Image"`
 		Labels map[string]string `json:"Labels"`
@@ -650,6 +657,33 @@ func (c *Client) PathExists(ctx context.Context, container, path string) (bool, 
 	}
 	resp.Body.Close()
 	return true, nil
+}
+
+// Image is the part of an image's inspection the agent uses.
+type Image struct {
+	ID          string   `json:"Id"`
+	RepoTags    []string `json:"RepoTags"`
+	RepoDigests []string `json:"RepoDigests"` // repo@sha256:…, for the registries it was pulled from
+}
+
+// ListImages lists the images matching a filter: "reference" (a name) or "label" (key=value).
+func (c *Client) ListImages(ctx context.Context, filter, value string) ([]Image, error) {
+	filters, _ := json.Marshal(map[string][]string{filter: {value}})
+	var list []Image
+	err := c.get(ctx, "/images/json?filters="+url.QueryEscape(string(filters)), &list)
+	return list, err
+}
+
+// InspectImage returns an image by ID, tag or digest.
+func (c *Client) InspectImage(ctx context.Context, ref string) (Image, error) {
+	var img Image
+	return img, c.get(ctx, "/images/"+ref+"/json", &img)
+}
+
+// TagImage gives an image, by its ID, a repo:tag name, taken from the image that had it.
+func (c *Client) TagImage(ctx context.Context, id, name string) error {
+	repo, tag, _ := strings.Cut(name, ":")
+	return c.call(ctx, http.MethodPost, "/images/"+id+"/tag?"+url.Values{"repo": {repo}, "tag": {tag}}.Encode(), nil, nil)
 }
 
 // RemoveImage deletes an image tag; Docker refuses while a container still uses it.

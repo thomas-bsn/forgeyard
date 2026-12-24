@@ -101,39 +101,43 @@ func checkGpuNode(n db.Node, g *gpuRequest) error {
 	return nil
 }
 
-// pickGpuNode chooses the node of a new app that asks for GPUs: the chosen one if it can, else the
-// recommended node among those that can.
-func (s *Server) pickGpuNode(ctx context.Context, chosen int64, g *gpuRequest) (db.Node, error) {
+// candidateNodes lists the nodes a new app can go to, before their room is checked: the chosen one, else the
+// online nodes, the recommended one first, that can give it the GPUs it asks for.
+func (s *Server) candidateNodes(ctx context.Context, chosen int64, g *gpuRequest) ([]db.Node, error) {
 	if chosen != 0 {
 		n, err := s.pickNode(ctx, chosen)
 		if err != nil {
-			return n, err
+			return nil, err
 		}
-		return n, checkGpuNode(n, g)
+		return []db.Node{n}, checkGpuNode(n, g)
 	}
 	choices, err := s.nodeChoices(ctx)
 	if err != nil {
-		return db.Node{}, err
+		return nil, err
 	}
 	if len(choices) == 0 {
-		return db.Node{}, errNoNode
+		return nil, errNoNode
 	}
+	var out []db.Node
 	var first error
 	for _, c := range choices {
 		n, err := s.store.GetNode(ctx, c.ID)
 		if err != nil {
-			return db.Node{}, err
+			return nil, err
 		}
 		if err := checkGpuNode(n, g); err == nil {
-			return n, nil
+			out = append(out, n)
 		} else if first == nil {
 			first = err
 		}
 	}
-	if len(choices) == 1 {
-		return db.Node{}, first
+	if len(out) > 0 {
+		return out, nil
 	}
-	return db.Node{}, errGpu("aucun node en ligne ne peut donner ce GPU aux conteneurs")
+	if len(choices) == 1 {
+		return nil, first
+	}
+	return nil, errGpu("aucun node en ligne ne peut donner ce GPU aux conteneurs")
 }
 
 func appGpu(a db.App) *gpuRequest {

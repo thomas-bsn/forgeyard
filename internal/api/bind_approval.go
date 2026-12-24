@@ -116,6 +116,9 @@ func (s *Server) approveBindRequest(r *http.Request, row db.BindRequest) (result
 			return err
 		}
 	}
+	if s.agentIgnoresUser(node.ID, in.User) {
+		return errors.New(errAgentUser)
+	}
 	check, err := s.nodes.ValidateBindMounts(ctx, node.ID, bindSpecs(in.BindMounts), s.protectedBindPaths(node)...)
 	if err != nil {
 		return err
@@ -173,7 +176,11 @@ func (s *Server) approveBindRequest(r *http.Request, row db.BindRequest) (result
 			} else if taken != 0 {
 				return errors.New("une app ou un projet porte déjà ce nom")
 			}
-			app, e = q.CreateApp(ctx, db.CreateAppParams{Name: in.Name, OwnerID: owner.ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), EnvSealed: row.EnvSealed, MemoryMb: int64(in.MemoryMB), CreatedAt: now, UpdatedAt: now})
+			cpu, _ := cpuMillis(in.CPUReservation)
+			if e := s.checkRoom(ctx, q, node, reservation{int64(in.MemoryMB), cpu}); e != nil {
+				return e
+			}
+			app, e = q.CreateApp(ctx, db.CreateAppParams{Name: in.Name, OwnerID: owner.ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User, EnvSealed: row.EnvSealed, MemoryMb: int64(in.MemoryMB), CpuMillis: cpu, DeployedBy: sql.NullInt64{Int64: owner.ID, Valid: true}, CreatedAt: now, UpdatedAt: now})
 			if e != nil {
 				return e
 			}
@@ -224,6 +231,9 @@ func (s *Server) approveBindRequest(r *http.Request, row db.BindRequest) (result
 		}
 		if current.BindAuthorized == 0 {
 			return errBindRevoked
+		}
+		if e := checkMayStart(ctx, q, current.OwnerID); e != nil {
+			return e
 		}
 		if _, e := q.SetAppRunning(ctx, db.SetAppRunningParams{ID: app.ID, Running: 1, UpdatedAt: time.Now().Unix()}); e != nil {
 			return e

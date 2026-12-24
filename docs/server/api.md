@@ -14,6 +14,7 @@ Toutes les écritures sont en JSON. Les routes sont déclarées dans `internal/a
 | `POST /api/auth/login`, `POST /api/auth/logout` | Connexion par mot de passe, déconnexion |
 | `GET /api/auth/link?token=` | Lien de secours |
 | `GET /api/auth/discord`, `GET /api/auth/discord/callback` | OAuth Discord |
+| `POST /api/github/webhook` | Livraisons de GitHub, signées par le secret de l'app |
 | `GET /api/caddy/ask?domain=` | Autorise un certificat à la demande pour Caddy |
 | `GET /api/nodes/ca` | Certificat de la CA (pour vérifier l'empreinte) |
 | `POST /api/nodes/join` | Join d'un agent (token de join) |
@@ -49,8 +50,15 @@ Toutes les écritures sont en JSON. Les routes sont déclarées dans `internal/a
 | `GET /api/apps/{id}/logs?tail=` | Logs en direct (SSE) |
 | `GET /api/apps/{id}/usage` | CPU et mémoire de la dernière heure |
 | `GET /api/apps/{id}/events` | Derniers événements |
+| `GET`, `DELETE /api/github` | Mon compte GitHub connecté, le déconnecter |
+| `GET /api/github/connect`, `GET /api/github/callback` | Connecter mon compte GitHub (`state` à usage unique) |
+| `GET /api/github/repos` | Dépôts que mon compte peut lire et où l'app GitHub est installée |
+| `GET /api/apps/{id}/versions` | Dernières versions mises en ligne, avec les noms des variables qu'un retour changerait (contributeur au moins) |
+| `POST /api/apps/{id}/versions/{version}/restore` | Revenir à une version |
 | `GET /api/apps/{id}/network` | Chemin d'une requête vérifié étape par étape, réseaux et ports de l'app |
 | `POST /api/apps/{id}/network/test` | Demander l'adresse de l'app depuis la machine de Forgeyard |
+| `GET /api/apps/{id}/backups` | Volumes d'une app hors projet : clé (`key`), volume Docker, taille, planning et restaurations |
+| `…/api/apps/{id}/backups/{key}…` | Mêmes routes que pour un volume de projet (ci-dessous), le volume étant nommé par sa clé |
 | `GET /api/apps/{id}/terminal` (WebSocket) | Shell dans le conteneur : binaire = frappes et sortie, texte = `resize` et `exit` |
 
 | `GET`, `POST /api/stacks` | Lister, créer un projet (`name`, `compose`, `env`, `nodeId` facultatif, admins seulement) ; un compose refusé répond 400 avec `errors: [{line, message}]` |
@@ -71,6 +79,9 @@ Les routes d'app et de projet vérifient que l'utilisateur est le propriétaire 
 |---|---|
 | `GET /api/admin/requests` | Demandes de compte |
 | `POST /api/admin/requests/{id}/accept`, `/refuse` | Accepter (avec rôle) ou refuser |
+| `GET`, `DELETE /api/admin/settings/github` | App GitHub de l'instance (jamais ses secrets), l'oublier |
+| `POST /api/admin/settings/github/manifest` | Préparer sa création : adresse de GitHub et manifeste à y envoyer |
+| `GET /api/github/manifest/callback` | Retour de GitHub après la création (`state` à usage unique) |
 | `GET`, `PUT /api/admin/settings/discord` | App Discord |
 | `GET`, `PUT`, `DELETE /api/admin/settings/discord/bot` | Token du bot Discord (vérifié, chiffré), qui relit les profils chaque jour |
 | `GET`, `POST /api/admin/nodes` | Lister, créer un node (`local: true` pour la machine de Forgeyard ; `lan`, `ingressMode`, `publicIp`, `ingressHttpPort` pour son réseau) |
@@ -82,6 +93,7 @@ Les routes d'app et de projet vérifient que l'utilisateur est le propriétaire 
 | `GET /api/admin/nodes/{id}/logs?tail=` | Logs de l'agent d'un node, en direct (SSE) |
 | `POST /api/admin/nodes/{id}/check` | Vérifier un node : agent connecté, Traefik lancé, Traefik joignable par le chemin des visites |
 | `POST /api/admin/nodes/{id}/update-agent` | Mettre à jour l'agent d'un node vers la version du server |
+| `GET`, `PUT /api/admin/settings/capacity` | Sur-engagement des nodes, en % (`memoryPercent`, `cpuPercent`, de 100 à 1000) |
 | `GET`, `PUT /api/admin/settings/agents` | Mise à jour automatique des agents, version du server |
 | `POST /api/admin/apps/{id}/move` | Déplacer une app vers un autre node (`{nodeId}` ; `leaveData: true` pour une app avec des volumes, qui repart vide) |
 | `GET`, `PUT /api/admin/settings/backups`, `POST …/test` | Stockage S3 des sauvegardes et mot de passe du dépôt restic ; ouvrir le dépôt depuis un node |

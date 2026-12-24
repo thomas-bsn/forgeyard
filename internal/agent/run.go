@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/thomas-bsn/forgeyard/internal/agentpb"
@@ -53,6 +54,7 @@ func Run(ctx context.Context, st *State, dc *docker.Client, logger *slog.Logger)
 			}
 		}
 		go rec.Run(ctx)
+		go rec.WatchBindAccess(ctx)
 	}
 
 	// GPUs are checked once per agent, and again when the server asks: each connection sends the last check.
@@ -87,14 +89,14 @@ func Run(ctx context.Context, st *State, dc *docker.Client, logger *slog.Logger)
 func session(ctx context.Context, client agentpb.AgentServiceClient, dc *docker.Client, rec *Reconciler, gpus *gpuState, mon *gpuMonitor, logger *slog.Logger) (connected bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := client.Connect(ctx)
+	stream, err := client.Connect(metadata.AppendToOutgoingContext(ctx, version.AppUserFeature, "1"))
 	if err != nil {
 		return false, err
 	}
 	// A failed Send only says io.EOF; the reason (e.g. PermissionDenied for a removed node) comes from
 	// Recv, so the error is always read there.
 	_ = stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_Hello{
-		Hello: &agentpb.Hello{BindMounts: true, AgentVersion: version.Commit, SelfUpdate: canSelfUpdate(ctx, dc), Info: nodeInfo(ctx, dc, logger)},
+		Hello: &agentpb.Hello{BindMounts: true, AppBackups: true, Github: true, AgentVersion: version.Commit, SelfUpdate: canSelfUpdate(ctx, dc), Info: nodeInfo(ctx, dc, logger)},
 	}})
 	msg, err := stream.Recv()
 	if err != nil {

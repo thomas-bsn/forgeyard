@@ -66,6 +66,14 @@ func (s *Server) handleMoveApp(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	if s.agentIgnoresUser(target.ID, a.RunUser) {
+		writeError(w, http.StatusConflict, errAgentUser)
+		return
+	}
+	if a.Github != "" && s.agentIgnoresGithub(target.ID) {
+		writeError(w, http.StatusConflict, errAgentGithub)
+		return
+	}
 	from, err := s.store.GetNode(ctx, a.NodeID)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -83,7 +91,21 @@ func (s *Server) handleMoveApp(w http.ResponseWriter, r *http.Request) {
 		movingFrom = a.NodeID
 	}
 	now := time.Now().Unix()
-	moved, err := s.store.MoveApp(ctx, db.MoveAppParams{MovingFrom: movingFrom, NodeID: target.ID, MovedAt: now, UpdatedAt: now, ID: a.ID})
+	var moved db.App
+	err = s.store.InTx(ctx, func(q *db.Queries) error {
+		current, err := q.GetApp(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkRoom(ctx, q, target, appReservation(current)); err != nil {
+			return err
+		}
+		moved, err = q.MoveApp(ctx, db.MoveAppParams{MovingFrom: movingFrom, NodeID: target.ID, MovedAt: now, UpdatedAt: now, ID: a.ID})
+		return err
+	})
+	if writeCapacityError(w, err) {
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return

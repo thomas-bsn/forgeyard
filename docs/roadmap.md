@@ -27,7 +27,7 @@
 - [x] Onglet Support : demandes d'aide aux admins (général, app, infra) avec fil de réponses
 - [x] Métriques et graphiques par app, journal d'événements
 - [x] Placement sur la machine qui a le plus de mémoire libre, choix du node par les admins, déplacement d'une app entre nodes sans coupure
-- [ ] Capacité : réservations de CPU et de RAM par app
+- [x] Capacité : réservations de CPU et de RAM par app, sur-engagement réglable ([nodes](nodes/README.md#capacité))
 - [x] GPU NVIDIA par app : détection par node, tous ou un GPU, gardé aux redéploiements ([apps](apps/README.md#gpu))
 - [ ] GPU : réservations et capacité par node, autres fabricants, GPU dans un projet docker-compose
 - [x] Gestion des crashs et suspension (3 crashs en 5 minutes)
@@ -37,10 +37,11 @@
 
 ## v0.3 : build et GitHub
 - [x] Build depuis un Dockerfile collé (sans autres fichiers)
-- [ ] GitHub App (manifest flow), déploiement à chaque push
+- [x] GitHub App (manifest flow), déploiement à chaque push ([apps depuis GitHub](apps/github.md))
 - [ ] Railpack ou Nixpacks
 - [x] Déploiement sans coupure (l'ancienne version reste en ligne si la nouvelle ne démarre pas)
-- [ ] Rollback vers une version précédente
+- [x] Rollback vers une version précédente, pour les apps seules, sans reconstruire les 2 dernières ([versions](apps/README.md#versions-et-retour-en-arrière))
+- [ ] Rollback d'un projet docker-compose
 
 ## v0.4 : confort
 - [x] Terminal web dans les conteneurs
@@ -50,7 +51,7 @@
 - [x] Volumes : dossiers gardés entre les redéploiements, proposés d'après l'image, supprimés avec l'app
 - [ ] Copie des volumes lors d'un changement de node
 - [x] Sauvegardes des volumes des projets vers un stockage S3 (restic, `pg_dump` pour postgres), planning, rétention, restauration dans un volume neuf ([sauvegardes](apps/backups.md))
-- [ ] Sauvegardes des volumes des apps seules
+- [x] Sauvegardes des volumes des apps seules, `/root` des sandbox compris ([sauvegardes](apps/backups.md))
 - [x] Réseau : chemin d'une requête vérifié (page d'une app), topologie et tableau de l'infrastructure (Nodes)
 - [ ] Trafic observé (métriques de Traefik) sur la topologie
 - [x] SFTP / scp par la passerelle SSH, dans toutes les images ([apps](apps/README.md#sftp-et-scp))
@@ -58,6 +59,7 @@
 - [ ] Bases de données en un clic
 - [ ] Quotas utilisateurs
 - [ ] SMTP et emails
+- [x] Dossiers de l'hôte : accès refusés détectés et expliqués, utilisateur dédié par app ([droits](apps/host-permissions.md))
 
 ## v0.5 : projets docker-compose
 - [x] Projets docker-compose : un compose collé, un service = une app, réseau par projet, ordre des `depends_on`, jobs, redéploiement service par service ([projets](apps/projects.md))
@@ -90,10 +92,7 @@
 ## Conception des fonctionnalités à venir
 
 ### Capacité
-- Chaque app réserve du CPU et de la RAM. Capacité allouable d'un node = capacité totale moins une marge système (10 % par défaut).
-- Un déploiement est accepté si `réservations existantes + nouvelle app ≤ capacité allouable`. Sinon le server essaie un autre node, puis refuse avec un message clair.
-- Sur-engagement réglable par l'admin (ex. 150 % de la RAM).
-- Node injoignable ou saturé : « Indisponible », plus aucun nouveau déploiement.
+Fait : voir [nodes](nodes/README.md#capacité). Reste : quotas par utilisateur, réservations de GPU.
 
 ### Crashs
 Fait : voir [apps](apps/README.md#crashs). Reste : garder les dernières lignes de logs du crash avec l'événement.
@@ -101,7 +100,7 @@ Fait : voir [apps](apps/README.md#crashs). Reste : garder les dernières lignes 
 ### Conteneurs externes (admin)
 - Fait : détection, logs, observabilité, événements, démarrer / arrêter / redémarrer.
 - Reste : supprimer, shell, et **adopter** : recréer le conteneur à l'identique comme app Forgeyard (volumes conservés).
-- Leur consommation compte dans la capacité du node.
+- Fait : leur mémoire utilisée compte dans la [capacité](nodes/README.md#capacité) du node.
 
 ### Domaines et ports
 - Modèle de sous-domaine réglable (par défaut `{app}.domaine`), validation automatique ou par l'admin.

@@ -1,6 +1,6 @@
 # Apps
 
-Une **app** = un conteneur Docker lancé depuis une image (publiée, ou construite depuis un Dockerfile), avec ses variables d'environnement, sa limite mémoire et son adresse.
+Une **app** = un conteneur Docker lancé depuis une image (publiée, ou construite depuis un Dockerfile ou un dépôt GitHub), avec ses variables d'environnement, sa limite mémoire et son adresse.
 
 Plusieurs conteneurs qui vont ensemble (une base, un job de migration, une API, un front) se déploient en **[projet](projects.md)** depuis un `docker-compose.yml` : chaque service y devient une app. Leurs volumes se [sauvegardent](backups.md) vers un stockage S3. Une app ou un projet se [partage](access.md) avec des viewers et des contributeurs.
 
@@ -12,7 +12,7 @@ La fenêtre de création (et de configuration) a le formulaire à gauche et, à 
 - **Dockerfile** : collé dans le formulaire (64 Ko max., avec une ligne `FROM`), le node construit l'image (état « Construction de l'image… ») avec `pull=1`, pour reprendre les mises à jour de l'image de base. Le Dockerfile est seul, sans autres fichiers : `COPY` ne trouve rien, le code se récupère avec `RUN git clone` ou `ADD` d'une URL. L'image est nommée `forgeyard/<nom>:<empreinte du Dockerfile>` : un nouveau Dockerfile donne une nouvelle image, déployée sans coupure, et l'agent supprime l'ancienne une fois remplacée (et celle d'une app supprimée). Une construction ratée affiche l'erreur et ses dernières lignes. Le logo automatique est celui de l'image du premier `FROM`.
 - **Docker Compose** : un `docker-compose.yml`, déployé en [projet](projects.md) : une app par service.
 - **Sandbox** : une machine Linux sans adresse web, à laquelle on se connecte en SSH (voir [Sandbox et SSH](#sandbox-et-ssh)).
-- **GitHub** : bientôt.
+- **GitHub** : un dépôt avec un `Dockerfile`, déployé à chaque push sur sa branche (voir [Apps depuis GitHub](github.md)).
 
 Code : `internal/api/apps.go`, `web/src/Apps.tsx`.
 
@@ -67,12 +67,14 @@ Les conteneurs externes ont le logo automatique de leur image.
 | Image | ex. `nginx:alpine` (`:latest` ajouté si pas de tag) ; ou un Dockerfile |
 | Port | Le port **dans** le conteneur (ex. 3000). Rempli tout seul avec celui que l'image déclare (`EXPOSE`), lu sur son registre sans la télécharger (`internal/registry`, réponses gardées 1 h), ou avec l'`EXPOSE` du Dockerfile. Tapé à la main, il n'est plus remplacé : le formulaire propose alors le port déclaré. Images privées ou registres du réseau local : pas de suggestion. Une fois l'app lancée, l'agent lit les ports TCP sur lesquels elle écoute vraiment (dans `/proc` de l'hôte, sans rien exécuter dans le conteneur, en ignorant ceux liés à `127.0.0.1`) : s'ils ne contiennent pas le port configuré, la page de l'app le signale (« Bad Gateway ») avec un bouton « Utiliser 3000 ». |
 | Variables | 100 max., stockées chiffrées |
-| Mémoire | 64 à 16384 Mo, 512 par défaut |
+| Utilisateur | Facultatif : `uid` ou `uid:gid` du conteneur, sinon celui de l'image (voir [droits sur les dossiers de l'hôte](host-permissions.md)) |
+| Mémoire | 64 à 16384 Mo, 512 par défaut. C'est la limite du conteneur, et ce que l'app réserve sur son node ([capacité](../nodes/README.md#capacité)) |
+| CPU réservé | Facultatif, en cœurs (0,5 = un demi-cœur) : gardé pour l'app sur son node, sans la limiter |
 
 ## Création
 
 1. Validation, puis vérification que `nom.domaine` n'existe pas déjà dans le DNS (sinon 409 : ce nom sert déjà à un autre site).
-2. **Placement** : un admin choisit la machine dans le formulaire ; sinon (et toujours pour un utilisateur), c'est la **machine recommandée** : celle qui a le plus de mémoire libre, puis le plus de CPU, puis le moins d'apps. Aucun node en ligne : refus.
+2. **Placement** : un admin choisit la machine dans le formulaire ; sinon (et toujours pour un utilisateur), c'est la **machine recommandée** : celle qui a le plus de mémoire libre, puis le plus de CPU, puis le moins d'apps. Si elle n'a plus assez de [place à réserver](../nodes/README.md#capacité), les autres sont essayées dans cet ordre ; un node choisi qui est plein est refusé. Aucun node en ligne, ou aucun avec assez de place : refus.
 3. Création de l'enregistrement DNS (si un fournisseur est configuré). En cas d'échec, l'app est annulée.
 4. Envoi de l'état voulu au node, qui télécharge (ou construit) l'image et lance le conteneur (voir [agent](../nodes/agent.md#réconciliation)).
 
@@ -80,10 +82,10 @@ Les conteneurs externes ont le logo automatique de leur image.
 
 | Action | Effet |
 |---|---|
-| Modifier | Image, port, variables, mémoire. Nouvelle version déployée sans coupure (voir ci-dessous). |
+| Modifier | Image, port, variables, mémoire, CPU réservé. Nouvelle version déployée sans coupure (voir ci-dessous). |
 | Démarrer / Redéployer | Re-télécharge l'image et déploie une nouvelle version sans coupure |
 | Arrêter | Arrête le conteneur (il est gardé) |
-| Configuration | Même fenêtre que la création : source (image ou Dockerfile), port, variables, mémoire ; enregistrer déploie la nouvelle version sans coupure |
+| Configuration | Même fenêtre que la création : source (image, Dockerfile ou GitHub), port, variables, mémoire ; enregistrer déploie la nouvelle version sans coupure |
 | Supprimer | Supprime l'enregistrement DNS créé par Forgeyard, le conteneur, puis ses volumes (sur tous les nodes en ligne, y compris ceux qu'elle a quittés). Si le fournisseur DNS ne répond pas, l'app est quand même supprimée et l'erreur est notée dans les logs du server. |
 
 Sur la page d'une app : une app arrêtée n'a que **Démarrer** (qui la déploie à neuf) ; en marche, **Arrêter** et **Redéployer**. Puis **Configuration**, et « Supprimer l'app… » en lien discret.
@@ -139,11 +141,12 @@ Les **volumes** gardent des dossiers du conteneur quand l'app est redéployée :
 - Une app avec des volumes est **arrêtée puis relancée** à chaque redéploiement : deux versions ne doivent pas écrire les mêmes fichiers (deux PostgreSQL sur les mêmes données se corrompent). Quelques secondes de coupure, donc.
 - La page de l'app montre chaque volume et sa taille (mesurée par l'agent environ une fois par minute).
 - Les volumes ne sont supprimés qu'avec l'app, sur ordre explicite du server (pas quand un conteneur disparaît pour une autre raison : un changement de node ou un état mal reçu ne détruit pas de données). Une sandbox a déjà son `/root` gardé.
-- Pas encore : copie des données lors d'un changement de node, sauvegardes (elles existent pour les volumes des [projets](backups.md)).
+- **Sauvegardes** : onglet **Volumes et sauvegardes** de l'app, vers le stockage S3 de l'instance ([sauvegardes](backups.md)).
+- Pas encore : copie des données lors d'un changement de node.
 
 ## Déploiement sans coupure
 
-Quand une app qui tourne change (redéploiement, nouvelle configuration), l'agent ne supprime pas l'ancien conteneur d'abord (sauf pour une app avec des volumes ou une sandbox, arrêtée puis relancée) :
+Quand une app qui tourne change (redéploiement, nouvelle configuration), l'agent ne supprime pas l'ancien conteneur d'abord (sauf pour une app avec des volumes ou une sandbox, arrêtée puis relancée une fois la nouvelle image sur le node) :
 
 1. il télécharge l'image pendant que l'ancien conteneur sert toujours ;
 2. il lance le nouveau à côté (état « Mise à jour sans coupure… ») et attend qu'il soit prêt : « healthy » si l'image a un `HEALTHCHECK`, sinon en marche depuis 5 secondes sans redémarrer (90 secondes au plus) ;
@@ -153,6 +156,23 @@ Quand une app qui tourne change (redéploiement, nouvelle configuration), l'agen
 Si la nouvelle version ne démarre pas (elle s'arrête, plante ou n'est pas prête à temps), elle est supprimée et **l'ancienne reste en ligne** ; l'app affiche l'erreur, et la même version n'est pas retentée tant qu'on ne redéploie pas. Mesuré en local : 0 erreur sur 2 286 requêtes pendant 3 redéploiements.
 
 Une app arrêtée, ou sans conteneur, est simplement recréée.
+
+## Versions et retour en arrière
+
+L'onglet **Versions** de la page d'une app liste les **10 dernières versions vraiment mises en ligne**, avec leur date, leur source, leur auteur et celle en cours. **Revenir à cette version** la redéploie. Seulement pour les apps seules : un service de [projet](projects.md) suit le `docker-compose.yml` du projet.
+
+- **Ce qui compte comme version** : l'agent annonce une version quand le conteneur de la génération en cours est prêt (healthcheck « healthy », sinon 5 secondes de marche). Une modification dont le déploiement a échoué n'en est pas une, et relancer la même image avec la même configuration non plus. Une app déjà en place a sa première version dès que son agent est à jour ; un agent plus ancien n'en annonce aucune.
+- **Ce qui est gardé** : la source, l'image exacte (`nginx@sha256:…`, ou l'identifiant de l'image construite), le port, la mémoire, le CPU réservé, les chemins des volumes, la demande de GPU, l'utilisateur du conteneur et les variables, chiffrées comme celles de l'app (table `app_versions`).
+- **Image publiée** : c'est l'empreinte de l'époque qui est relancée, même si le tag (`:latest`) a changé. Elle est gardée ensuite, au démarrage comme à la modification du reste de la configuration ; **Redéployer**, ou changer d'image, reprend le tag. Si le registre a supprimé cette image et que le node ne l'a plus, le déploiement échoue avec son erreur.
+- **Dockerfile** : l'image déjà construite est réutilisée si elle est encore sur le node, sinon elle est reconstruite, et le résultat peut différer (image de base, paquets, code téléchargé). L'agent garde les images des **2 dernières versions remplacées** de chaque app (Dockerfile ou GitHub), sous les noms `forgeyard/<app>:previous-1` et `previous-2` : y revenir est immédiat. Les plus anciennes sont supprimées, et toutes le sont avec l'app.
+- **GitHub** : pareil, depuis le commit de la version. Si GitHub ne donne plus accès au dépôt, seule une image encore sur le node peut revenir.
+- **Volumes** : leurs données ne reviennent jamais en arrière, la confirmation le dit. Seule la liste des chemins gardés est celle de la version.
+- **Variables** : celles de la version sont rétablies. La confirmation donne les **noms** de celles qui changent, reviennent ou disparaissent, jamais les valeurs. Après un transfert, le nouveau propriétaire peut aussi rétablir les anciennes versions, donc leurs variables.
+- **Droits** : mêmes contrôles que modifier et démarrer (contributeur au moins ; un viewer voit la liste, sans les noms des variables). Un compte suspendu ou des bind mounts révoqués bloquent le retour ; les bind mounts ne font pas partie d'une version et restent ceux d'aujourd'hui. Si la demande de GPU change, ou l'utilisateur d'une app qui a des bind mounts, il faut être propriétaire ou admin, et le node doit avoir ces GPU.
+- **Capacité** : une version qui réserve plus de RAM ou de CPU que l'app aujourd'hui est refusée si le node n'a plus la place, sans rien changer à l'app.
+- Le retour est un déploiement ordinaire : sans coupure, et l'ancienne version reste en ligne si celle-ci ne démarre pas. Il démarre une app arrêtée ou suspendue pour crashs.
+
+Code : `internal/api/versions.go`, `internal/agent/versions.go`, `web/src/Versions.tsx`.
 
 ## Crashs
 

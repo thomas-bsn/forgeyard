@@ -8,7 +8,7 @@ Un seul flux gRPC bidirectionnel (`AgentService.Connect`, défini dans `proto/ag
 |---|---|---|
 | agent → server | `Hello` (hostname, OS, arch, CPU, RAM, disque, version Docker) | premier message |
 | agent → server | `Metrics` (CPU %, RAM et disque utilisés, conteneurs actifs) | toutes les 5 s |
-| agent → server | `AppStatuses` (état, code de sortie, OOM, port publié, redémarrages, CPU et mémoire… par app) | toutes les 3 s |
+| agent → server | `AppStatuses` (état, code de sortie, OOM, port publié, redémarrages, CPU et mémoire, version en ligne… par app) | toutes les 3 s |
 | agent → server | `ExternalContainers` (conteneurs que Forgeyard n'a pas créés, avec CPU et mémoire) | toutes les 10 s |
 | agent → server | `LogLine` | pendant qu'un utilisateur regarde des logs |
 | server → agent | `Welcome` (id et nom du node) | après `Hello` |
@@ -30,9 +30,11 @@ Pour chaque app :
 
 - conteneur `forgeyard-app-<id>`, labels `forgeyard.app=<id>` et `forgeyard.spec=<hash>` ;
 - le hash couvre image, port, variables, adresse, mémoire, mode réseau et **génération** (incrémentée à chaque redéploiement ou modification) : s'il change, une nouvelle version est déployée sans coupure si l'app tourne (voir [apps](../apps/README.md#déploiement-sans-coupure)), sinon le conteneur est recréé ;
-- conteneur absent et app voulue démarrée : pull (ou build depuis le Dockerfile de l'app), création, démarrage ;
+- conteneur absent et app voulue démarrée : pull (ou build depuis le Dockerfile de l'app, ou depuis l'archive d'un commit GitHub, téléchargée avec un token d'une heure limité à ce dépôt), création, démarrage ;
 - app arrêtée : conteneur arrêté (10 s pour s'arrêter proprement) ;
 - conteneur `forgeyard.app` qui n'est plus dans l'état voulu : supprimé.
+
+Les arrêts et les suppressions passent d'abord et n'attendent personne : les téléchargements et les constructions d'images se font à côté, et un nouvel état voulu est pris en compte même pendant qu'une nouvelle version démarre. Une construction dont l'app est arrêtée, suspendue, supprimée ou a changé de version est abandonnée. Une seule construction à la fois par node, 30 minutes au plus (autant pour un téléchargement).
 
 Réglages de chaque conteneur : réseau Docker `forgeyard`, redémarrage `unless-stopped`, limite mémoire (512 Mo par défaut) sans swap, pas de mode privilégié, `no-new-privileges`, logs limités à 3 × 10 Mo.
 
@@ -50,7 +52,7 @@ L'agent monte les volumes d'une app (un volume Docker nommé par app et par chem
 
 ## Sauvegardes
 
-À l'ordre `BackupJob` du server, l'agent lance restic dans un conteneur éphémère (sauvegarde, liste ou restauration dans un volume neuf), avec `pg_dump` / `pg_restore` pour une base postgres, et répond `BackupResult`. Voir [sauvegardes](../apps/backups.md).
+À l'ordre `BackupJob` du server, l'agent lance restic dans un conteneur éphémère (sauvegarde, liste ou restauration dans un volume neuf), avec `pg_dump` / `pg_restore` pour une base postgres, et répond `BackupResult`. Un volume restauré mis à la place de celui d'une app arrive dans `volume_overrides` de l'`AppSpec`. Voir [sauvegardes](../apps/backups.md).
 
 ## Mise à jour
 

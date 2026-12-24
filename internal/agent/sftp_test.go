@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,21 +29,7 @@ func TestSFTPAgainstDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := dc.Info(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	arch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[info.Architecture]
-	if arch == "" {
-		arch = runtime.GOARCH
-	}
-	helper := filepath.Join(t.TempDir(), "forgeyard-agent")
-	build := exec.Command("go", "build", "-o", helper, "../../cmd/agent")
-	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+arch)
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the helper: %v\n%s", err, out)
-	}
-	t.Setenv("FORGEYARD_SFTP_HELPER", helper)
+	buildHelper(t, dc)
 
 	const appID = 990001
 	name := containerName(appID)
@@ -96,4 +83,25 @@ func TestSFTPAgainstDocker(t *testing.T) {
 		c.Close()
 		p.Close()
 	}
+}
+
+// buildHelper builds the agent for the Docker daemon's Linux, as the helper copied into containers.
+func buildHelper(t *testing.T, dc *docker.Client) {
+	t.Helper()
+	info, err := dc.Info(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	arch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[info.Architecture]
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	helper := filepath.Join(t.TempDir(), "forgeyard-agent")
+	build := exec.Command("go", "build", "-o", helper, "../../cmd/agent")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+arch)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building the helper: %v\n%s", err, out)
+	}
+	t.Setenv("FORGEYARD_SFTP_HELPER", helper)
+	sftpHelper.once = sync.Once{} // another test's helper is gone
 }

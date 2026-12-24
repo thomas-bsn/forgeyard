@@ -172,6 +172,15 @@ func (s *Server) approveBindChange(ctx context.Context, r *http.Request, row db.
 		err = s.store.InTx(ctx, func(q *db.Queries) error {
 			running := int64(0)
 			var changed int64
+			if newNodeID != oldNode {
+				current, e := q.GetApp(ctx, app.ID)
+				if e != nil {
+					return e
+				}
+				if e := s.checkRoom(ctx, q, node, appReservation(current)); e != nil {
+					return e
+				}
+			}
 			if app.BindAuthorized == 0 {
 				changed, err = q.ApplyBindChangeAppAfterRevocation(ctx, db.ApplyBindChangeAppAfterRevocationParams{BindMounts: string(canonical), NodeID: newNodeID, Running: running, UpdatedAt: time.Now().Unix(), ID: app.ID, BindMounts_2: app.BindMounts, NodeID_2: app.NodeID})
 			} else {
@@ -237,7 +246,25 @@ func (s *Server) approveBindChange(ctx context.Context, r *http.Request, row db.
 		if errs != nil {
 			return errs
 		}
+		planned := map[string]plannedApp{}
+		for _, p := range planServices(stack.Name, merged) {
+			planned[p.Service] = p
+		}
 		err = s.store.InTx(ctx, func(q *db.Queries) error {
+			current, e := q.ListStackApps(ctx, stack.ID)
+			if e != nil {
+				return e
+			}
+			var before, after reservation
+			if newNodeID == oldNode {
+				before = appsReservation(current) // already counted there
+			}
+			for _, service := range services {
+				after = after.plus(plannedReservation([]plannedApp{planned[service.Service]}))
+			}
+			if e := s.checkGrowth(ctx, q, before, after, newNodeID); e != nil {
+				return e
+			}
 			for _, service := range services {
 				var svc compose.Service
 				for _, wanted := range merged.Services {
@@ -268,7 +295,7 @@ func (s *Server) approveBindChange(ctx context.Context, r *http.Request, row db.
 				if changed != 1 {
 					return errors.New("les accès du projet ont changé ou été révoqués depuis la soumission")
 				}
-				if e = q.UpdateStackAppPreserveRunning(ctx, db.UpdateStackAppPreserveRunningParams{Image: svc.Image, Port: int64(svc.Expose), EnvSealed: service.EnvSealed, MemoryMb: int64(svc.MemoryMB), ServiceSpec: string(raw), UpdatedAt: time.Now().Unix(), ID: service.ID}); e != nil {
+				if e = q.UpdateStackAppPreserveRunning(ctx, db.UpdateStackAppPreserveRunningParams{Image: svc.Image, Port: int64(svc.Expose), EnvSealed: service.EnvSealed, MemoryMb: planned[service.Service].MemoryMB, CpuMillis: planned[service.Service].CPUMillis, ServiceSpec: string(raw), UpdatedAt: time.Now().Unix(), ID: service.ID}); e != nil {
 					return e
 				}
 			}

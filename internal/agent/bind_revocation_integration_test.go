@@ -57,7 +57,7 @@ func TestBindRevocationStopsAndCannotRestartDockerContainer(t *testing.T) {
 	app.BindAuthorized = false
 	// Even an inconsistent running request cannot keep the old container alive or start a new one.
 	rec := NewReconciler(dc, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err = rec.ensureApp(ctx, app, "proxy"); err == nil {
+	if err = ensureNow(ctx, rec, app); err == nil {
 		t.Fatal("revoked access accepted")
 	}
 	if ct, err := dc.Inspect(ctx, name); err != nil || ct.State.Running {
@@ -65,14 +65,14 @@ func TestBindRevocationStopsAndCannotRestartDockerContainer(t *testing.T) {
 	}
 	// A new reconciler represents an agent restart/reconnection with the persisted authorization.
 	rec = NewReconciler(dc, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err = rec.ensureApp(ctx, app, "proxy"); err == nil {
+	if err = ensureNow(ctx, rec, app); err == nil {
 		t.Fatal("new agent restored revoked access")
 	}
 	if ct, err := dc.Inspect(ctx, name); err != nil || ct.State.Running {
 		t.Fatalf("container restarted: %+v %v", ct.State, err)
 	}
 	app.Running = false
-	if err = rec.ensureApp(ctx, app, "proxy"); err != nil {
+	if err = ensureNow(ctx, rec, app); err != nil {
 		t.Fatal(err)
 	}
 	if ct, err := dc.Inspect(ctx, name); !errors.Is(err, docker.ErrNotFound) && (err != nil || ct.State.Running) {

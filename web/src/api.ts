@@ -230,6 +230,7 @@ export type Node = {
   updateStep?: 'download' | 'restart'
   updateError?: string
   gpus: NodeGpus
+  capacity?: Capacity
   lastSeenAt?: number
   isLocal: boolean
   publicIp: string
@@ -278,6 +279,7 @@ export type App = {
   image: string
   port: number
   memoryMb: number
+  cpuReservation?: number // the CPU it reserves on its node, in cores
   running: boolean
   url?: string
   state: AppState
@@ -300,6 +302,9 @@ export type App = {
   stackId?: number
   gpu?: GpuRequest
   gpuNames?: string[] // the GPUs it may use, as its node names them
+  user?: string // who it was set to run as, uid or uid:gid
+  runAs?: string // who its main process runs as, uid:gid, when it has host folders
+  bindAccess?: BindAccess[] // what it can do in them, once checked
   service?: string // its name in its stack's compose file
   waitingFor?: string // what a service of a stack waits for to start
   ssh?: string // the command reaching it through the SSH gateway
@@ -310,6 +315,7 @@ export type App = {
   updatedAt: number
   envKeys?: string[] // the names of the variables; their values come from api.appEnv, for the owner
   dockerfile?: string
+  github?: GithubSource // for who may change the app
   role?: AccessRole // what the owner gave the signed-in user; absent for the owner and the admins
   via?: 'project' // the role comes from the project the app belongs to
 }
@@ -334,12 +340,16 @@ export type BackupPolicy = {
   restores: BackupRestore[]
 }
 
+/** Whose volumes are backed up: a project, or an app outside projects. */
+export type BackupOwner = { kind: 'apps' | 'stacks'; id: number }
+
 export type StackVolume = {
-  name: string
+  name: string // in the compose file, or its path in the app's container
+  key?: string // names it in the backup routes when its name cannot
   docker: string
   sizeBytes: number
   services: string[]
-  postgres?: string // the postgres service using it: saved with pg_dump
+  postgres?: string // the postgres service or app using it: saved with pg_dump
   restored?: boolean
   backup?: BackupPolicy
 }
@@ -376,6 +386,7 @@ export type StackPreview = {
     kind: App['kind']
     port?: number
     memoryMb?: number
+    cpuReservation?: number
     dependsOn: { service: string; condition: string }[]
     /** Named volumes and host folders, as the Compose declares them. */
     mounts?: { kind?: string; volume: string; source?: string; target: string; readOnly?: boolean }[]
@@ -402,6 +413,26 @@ export type BackupSettings = {
 }
 
 export type AppEvent = { at: number; kind: 'info' | 'success' | 'warning' | 'error'; message: string }
+
+/** A version of an app that really went online. */
+export type AppVersion = {
+  id: number
+  onlineAt: number
+  by?: string
+  image: string
+  built: boolean // from a Dockerfile or GitHub
+  github?: GithubSource
+  imageDigest: string
+  port: number
+  memoryMb: number
+  cpuReservation?: number // in cores
+  volumes: string[]
+  gpu?: GpuRequest
+  user?: string // uid or uid:gid
+  current: boolean
+  restorable: boolean
+  env?: { added?: string[]; changed?: string[]; removed?: string[] } // names only, what going back to it changes; absent for a viewer
+}
 
 export type AppUsage = {
   memoryLimitBytes: number
@@ -442,21 +473,41 @@ export type Account = {
   avatarUrl?: string
 }
 
+/** The repository an app is built from; the server sets repo and commit. */
+export type GithubSource = {
+  installationId: number
+  repoId: number
+  branch: string
+  context: string // the build's folder, empty for the whole repository
+  dockerfile: string // from the root of the repository
+  repo?: string
+  commit?: string
+}
+export type GithubRepo = { installationId: number; id: number; fullName: string; private: boolean; defaultBranch: string }
+/** The instance's GitHub App, and the signed-in user's GitHub account once connected. */
+export type GithubAccount = { configured: boolean; login?: string; installUrl?: string }
+export type GithubSettings = { configured: boolean; name?: string; url?: string; publicUrl: string }
+
 export type AppInput = {
   name?: string
   kind?: 'web' | 'sandbox' // at creation
   volumes?: string[]
   image: string
   dockerfile?: string
+  github?: GithubSource
   port: number
   memoryMb: number
+  cpuReservation?: number // in cores
   env: Record<string, string>
   keepEnv?: string[] // variables of the saved app left as they are: their values never reach the form
   nodeId?: number
   gpu?: GpuRequest
+  user?: string // uid or uid:gid, empty for the image's own
 }
 
 export type BindMount = { source: string; target: string; readOnly: boolean; service?: string }
+/** What an app's main process can do in a bind mount; no write for a read-only one. */
+export type BindAccess = { target: string; read: 'ok' | 'denied' | 'unknown'; write?: 'ok' | 'denied' | 'unknown' }
 export type BindNode = { id: number; name: string; online: boolean; cpus: number; apps: number }
 export type StackBindRequestInput = { name: string; compose: string; env?: Record<string, string>; registry?: { server: string; username: string; password: string } }
 export type StackBindRequestConfig = Omit<StackBindRequestInput, 'env'> & { env?: null }
@@ -476,7 +527,13 @@ export type Gpu = { vendor: string; index: number; id: string; name: string; mem
 /** What a node's Docker gives containers: ok, unsupported (with why), error, or '' not checked yet. */
 export type NodeGpus = { status: '' | 'ok' | 'unsupported' | 'error'; error?: string; gpus: Gpu[] }
 
-export type NodeChoice = {
+/** What is reserved on a node (its external containers' use included) and what can be; 0 when unknown. CPU in cores. */
+export type Capacity = { memoryReservedBytes: number; memoryAllocatableBytes: number; cpuReserved: number; cpuAllocatable: number }
+
+/** How much of the nodes can be reserved, in percent of what they really have. */
+export type Overcommit = { memoryPercent: number; cpuPercent: number }
+
+export type NodeChoice = Capacity & {
   id: number
   name: string
   cpus: number
@@ -562,6 +619,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+const backupPath = (of: BackupOwner, volume: string) => `/api/${of.kind}/${of.id}/backups/${encodeURIComponent(volume)}`
+
 export const api = {
   instance: () => request<Instance>('GET', '/api/instance'),
   me: () => request<User>('GET', '/api/auth/me'),
@@ -599,6 +658,12 @@ export const api = {
   discordSettings: () => request<DiscordSettings>('GET', '/api/admin/settings/discord'),
   saveDiscordSettings: (clientId: string, clientSecret: string) =>
     request<DiscordSettings>('PUT', '/api/admin/settings/discord', { clientId, clientSecret }),
+  githubSettings: () => request<GithubSettings>('GET', '/api/admin/settings/github'),
+  githubManifest: (organization: string) => request<{ url: string; manifest: string }>('POST', '/api/admin/settings/github/manifest', { organization }),
+  forgetGithubApp: () => request<void>('DELETE', '/api/admin/settings/github'),
+  githubAccount: () => request<GithubAccount>('GET', '/api/github'),
+  githubRepos: () => request<GithubRepo[]>('GET', '/api/github/repos'),
+  disconnectGithub: () => request<void>('DELETE', '/api/github'),
   apps: () => request<App[]>('GET', '/api/apps'),
   app: (id: number) => request<App>('GET', `/api/apps/${id}`),
   bindNodes: () => request<BindNode[]>('GET', '/api/bind-requests/nodes'),
@@ -628,6 +693,8 @@ export const api = {
   removeAccess: (kind: 'apps' | 'stacks', id: number, userId: number) => request<AccessList>('DELETE', `/api/${kind}/${id}/members/${userId}`, {}),
   transfer: (kind: 'apps' | 'stacks', id: number, userId: number) => request<unknown>('POST', `/api/${kind}/${id}/transfer`, { userId }),
   appEvents: (id: number) => request<AppEvent[]>('GET', `/api/apps/${id}/events`),
+  appVersions: (id: number) => request<AppVersion[]>('GET', `/api/apps/${id}/versions`),
+  restoreAppVersion: (id: number, version: number) => request<App>('POST', `/api/apps/${id}/versions/${version}/restore`, {}),
   appUsage: (id: number) => request<AppUsage>('GET', `/api/apps/${id}/usage`),
   containerUsage: (c: Container) => request<AppUsage>('GET', `/api/admin/nodes/${c.nodeId}/containers/${c.id}/usage`),
   containerEvents: (c: Container) => request<AppEvent[]>('GET', `/api/admin/nodes/${c.nodeId}/containers/${c.id}/events`),
@@ -662,6 +729,8 @@ export const api = {
   saveNotifySettings: (body: { webhook?: string; clear?: boolean; supportWebhook?: string; clearSupport?: boolean; events: NotifySettings['events'] }) =>
     request<NotifySettings>('PUT', '/api/admin/settings/notifications', body),
   updateAgent: (nodeId: number) => request<Node>('POST', `/api/admin/nodes/${nodeId}/update-agent`, {}),
+  capacitySettings: () => request<Overcommit>('GET', '/api/admin/settings/capacity'),
+  saveCapacitySettings: (over: Overcommit) => request<Overcommit>('PUT', '/api/admin/settings/capacity', over),
   agentSettings: () => request<{ autoUpdate: boolean; serverVersion: string }>('GET', '/api/admin/settings/agents'),
   saveAgentSettings: (autoUpdate: boolean) => request<{ autoUpdate: boolean; serverVersion: string }>('PUT', '/api/admin/settings/agents', { autoUpdate }),
   testNotify: () => request<void>('POST', '/api/admin/settings/notifications/test', {}),
@@ -714,15 +783,14 @@ export const api = {
     request<Stack>('PUT', `/api/stacks/${id}/services/${encodeURIComponent(service)}/memory`, { memoryMb }),
   stackAction: (id: number, action: 'start' | 'stop' | 'redeploy') => request<Stack>('POST', `/api/stacks/${id}/${action}`, {}),
   deleteStack: (id: number, volumes: boolean) => request<void>('DELETE', `/api/stacks/${id}${volumes ? '?volumes=1' : ''}`, {}),
-  saveBackupPolicy: (id: number, volume: string, body: { schedule: BackupPolicy['schedule']; hour: number; keep: number; enabled: boolean }) =>
-    request<BackupPolicy>('PUT', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}`, body),
-  deleteBackupPolicy: (id: number, volume: string) => request<void>('DELETE', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}`, {}),
-  runBackup: (id: number, volume: string) => request<void>('POST', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/run`, {}),
-  snapshots: (id: number, volume: string) => request<Snapshot[]>('GET', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/snapshots`),
-  restoreBackup: (id: number, volume: string, snapshot: string) =>
-    request<BackupRestore>('POST', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/restore`, { snapshot }),
-  useRestore: (id: number, volume: string, restore: number) =>
-    request<Stack>('POST', `/api/stacks/${id}/backups/${encodeURIComponent(volume)}/restores/${restore}/use`, { confirm: true }),
+  appVolumes: (id: number) => request<StackVolume[]>('GET', `/api/apps/${id}/backups`),
+  saveBackupPolicy: (of: BackupOwner, volume: string, body: { schedule: BackupPolicy['schedule']; hour: number; keep: number; enabled: boolean }) =>
+    request<BackupPolicy>('PUT', backupPath(of, volume), body),
+  deleteBackupPolicy: (of: BackupOwner, volume: string) => request<void>('DELETE', backupPath(of, volume), {}),
+  runBackup: (of: BackupOwner, volume: string) => request<void>('POST', `${backupPath(of, volume)}/run`, {}),
+  snapshots: (of: BackupOwner, volume: string) => request<Snapshot[]>('GET', `${backupPath(of, volume)}/snapshots`),
+  restoreBackup: (of: BackupOwner, volume: string, snapshot: string) => request<BackupRestore>('POST', `${backupPath(of, volume)}/restore`, { snapshot }),
+  useRestore: (of: BackupOwner, volume: string, restore: number) => request<Stack | App>('POST', `${backupPath(of, volume)}/restores/${restore}/use`, { confirm: true }),
   backupSettings: () => request<BackupSettings>('GET', '/api/admin/settings/backups'),
   saveBackupSettings: (body: { endpoint: string; bucket: string; prefix: string; region: string; accessKey: string; secretKey: string; password: string }) =>
     request<BackupSettings>('PUT', '/api/admin/settings/backups', body),

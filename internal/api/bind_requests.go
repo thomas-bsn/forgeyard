@@ -101,9 +101,10 @@ func (s *Server) handleCreateBindChange(w http.ResponseWriter, r *http.Request, 
 		originalMountsJSON = app.BindMounts
 		oldMounts = bindAPI(appBinds(app))
 		in.Name, in.Kind, in.Image, in.Dockerfile, in.Port, in.MemoryMB = app.Name, app.Kind, app.Image, app.Dockerfile, int(app.Port), int(app.MemoryMb)
+		in.CPUReservation = float64(app.CpuMillis) / 1000
 		in.Volumes = nil
 		_ = json.Unmarshal([]byte(app.Volumes), &in.Volumes)
-		in.GPU = appGpu(app)
+		in.GPU, in.User = appGpu(app), app.RunUser
 		appEnv, err = s.openEnv(app.EnvSealed)
 		if err != nil {
 			s.internalError(w, r, err)
@@ -338,6 +339,9 @@ func (s *Server) handleCreateBindChange(w http.ResponseWriter, r *http.Request, 
 }
 
 func (in *bindRequestInput) validate() string {
+	if in.GitHub != nil {
+		return "une app avec des dossiers de l'hôte se crée d'abord depuis une image : passez-la à GitHub ensuite, dans sa configuration"
+	}
 	if in.Stack != nil {
 		if _, reserved := in.Stack.Env["__FORGEYARD_STACK_REGISTRY"]; reserved {
 			return "nom de variable réservé"

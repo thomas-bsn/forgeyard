@@ -9,6 +9,9 @@ WHERE app_events.app_id = ?1
 -- name: ListAppEvents :many
 SELECT * FROM app_events WHERE app_id = ? ORDER BY id DESC LIMIT ?;
 
+-- name: CountAppEventsSince :one
+SELECT COUNT(*) FROM app_events WHERE app_id = ? AND message = ? AND at > ?;
+
 -- name: AddContainerEvent :exec
 INSERT INTO container_events (node_id, name, at, kind, message) VALUES (?, ?, ?, ?, ?);
 

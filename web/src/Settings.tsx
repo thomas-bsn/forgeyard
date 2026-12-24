@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, errorMessage, type BackupSettings, type DiscordSettings, type NotifySettings } from './api'
+import { api, errorMessage, type BackupSettings, type DiscordSettings, type GithubSettings, type NotifySettings, type Overcommit } from './api'
 import { CopyField, DiscordAppSteps, Switch, WebhookForm, WebhookSteps } from './ui'
 import DomainPanel from './Domain'
 import { IconPicker } from './Cropper'
@@ -76,6 +76,121 @@ function DiscordSettingsPanel() {
         <button type="submit" className="btn btn-primary" disabled={busy}>
           {busy ? t('Enregistrement…') : t('Enregistrer')}
         </button>
+      </div>
+    </form>
+  )
+}
+
+/** The instance's GitHub App, created on GitHub in one click: its secrets come back to the server alone. */
+function GithubPanel() {
+  const [settings, setSettings] = useState<GithubSettings | null>(null)
+  const [organization, setOrganization] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = () => api.githubSettings().then(setSettings, (err) => setError(errorMessage(err)))
+  useEffect(() => {
+    load()
+  }, [])
+
+  async function create(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const { url, manifest } = await api.githubManifest(organization)
+      // GitHub takes the manifest from a form posted by the browser.
+      const form = document.createElement('form')
+      form.method = 'post'
+      form.action = url
+      const input = document.createElement('input')
+      input.type = 'hidden'
+      input.name = 'manifest'
+      input.value = manifest
+      form.append(input)
+      document.body.append(form)
+      form.submit()
+    } catch (err) {
+      setError(errorMessage(err))
+      setBusy(false)
+    }
+  }
+
+  async function forget() {
+    setBusy(true)
+    setError('')
+    try {
+      await api.forgetGithubApp()
+      setConfirming(false)
+      await load()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!settings) return error ? <p className="error">{error}</p> : null
+  const reachable = settings.publicUrl.startsWith('https://')
+
+  return (
+    <form className="panel" onSubmit={create}>
+      <div className="header">
+        <h2 className="header-title">{t('Application GitHub')}</h2>
+        <span className={`banner ${settings.configured ? 'banner-up' : ''}`}>
+          <span className={`dot ${settings.configured ? 'dot-up' : ''}`} />
+          {settings.configured ? t('Activée') : t('Désactivée')}
+        </span>
+      </div>
+      {settings.configured ? (
+        <>
+          <p>
+            <a href={settings.url} target="_blank" rel="noopener noreferrer">
+              {settings.name}
+            </a>
+          </p>
+          <p className="muted">{t('Chaque membre connecte son compte GitHub depuis Nouvelle app › GitHub, et installe l’app sur les dépôts qu’il veut déployer.')}</p>
+          {confirming && <p>{t('Les apps déjà déployées continuent de tourner, mais les pushs ne les déploient plus et chacun devra reconnecter son compte. Supprimez aussi l’app sur GitHub.')}</p>}
+        </>
+      ) : (
+        <>
+          <ol className="steps-help">
+            <li>{t('Cliquez sur « Créer l’app GitHub » : GitHub s’ouvre avec tout déjà rempli.')}</li>
+            <li>{t('Sur GitHub, confirmez le nom proposé.')}</li>
+            <li>{t('Vous revenez ici, l’app est prête : rien à copier.')}</li>
+          </ol>
+          {!reachable && <p className="error">{t('GitHub doit pouvoir joindre Forgeyard : donnez-lui d’abord une adresse publique en https dans Réglages › Général.')}</p>}
+          <label className="field">
+            <span>
+              {t('Organisation GitHub')} <span className="muted">{t('(facultatif)')}</span>
+            </span>
+            <input value={organization} onChange={(e) => setOrganization(e.target.value)} placeholder="mon-equipe" />
+            <small>{t('Vide : l’app appartient à votre compte GitHub. Les membres peuvent l’installer sur leurs dépôts dans les deux cas.')}</small>
+          </label>
+        </>
+      )}
+      {error && <p className="error">{error}</p>}
+      <div className="panel-footer">
+        <span className="spacer" />
+        {!settings.configured ? (
+          <button type="submit" className="btn btn-primary" disabled={busy || !reachable}>
+            {t('Créer l’app GitHub')}
+          </button>
+        ) : confirming ? (
+          <>
+            <button type="button" className="btn" onClick={() => setConfirming(false)} disabled={busy}>
+              {t('Annuler')}
+            </button>
+            <button type="button" className="btn btn-danger" onClick={forget} disabled={busy}>
+              {t('Oublier l’app GitHub')}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn" onClick={() => setConfirming(true)}>
+            {t('Oublier l’app GitHub')}
+          </button>
+        )}
       </div>
     </form>
   )
@@ -163,15 +278,17 @@ function DiscordBotPanel() {
   )
 }
 
-type Section = 'general' | 'domain' | 'login' | 'discord' | 'notifications' | 'backups'
+type Section = 'general' | 'domain' | 'login' | 'discord' | 'github' | 'notifications' | 'backups' | 'capacity'
 
 const sections = (): { id: Section; label: string; superadmin: boolean }[] => [
   { id: 'general', label: t('Général'), superadmin: true },
   { id: 'domain', label: t('Domaine des apps'), superadmin: true },
   { id: 'login', label: t('Connexion'), superadmin: true },
   { id: 'discord', label: 'Discord', superadmin: false },
+  { id: 'github', label: 'GitHub', superadmin: false },
   { id: 'notifications', label: t('Notifications'), superadmin: false },
   { id: 'backups', label: t('Sauvegardes'), superadmin: false },
+  { id: 'capacity', label: t('Capacité'), superadmin: false },
 ]
 
 const intros = (): Record<Section, string> => ({
@@ -179,8 +296,10 @@ const intros = (): Record<Section, string> => ({
   domain: t('Chaque app reçoit une adresse sous ce domaine, et Forgeyard peut créer son DNS.'),
   login: t('Comment les comptes se connectent.'),
   discord: t('L’application Discord qui permet de se connecter avec Discord.'),
+  github: t('L’app GitHub qui permet aux membres de déployer leurs dépôts, à chaque push.'),
   notifications: t('Les alertes envoyées aux admins dans un salon Discord.'),
   backups: t('Où vont les sauvegardes des volumes des projets docker-compose : un stockage compatible S3, hors des nodes, chiffré par restic.'),
+  capacity: t('Ce que les apps peuvent réserver sur chaque node.'),
 })
 
 export default function Settings({ superadmin, section, onRenamed }: { superadmin: boolean; section?: string; onRenamed: () => void }) {
@@ -210,8 +329,10 @@ export default function Settings({ superadmin, section, onRenamed }: { superadmi
             <DiscordBotPanel />
           </>
         )}
+        {current.id === 'github' && <GithubPanel />}
         {current.id === 'notifications' && <NotifyPanel />}
         {current.id === 'backups' && <BackupsPanel />}
+        {current.id === 'capacity' && <CapacityPanel />}
       </div>
     </div>
   )
@@ -409,11 +530,68 @@ function BackupsPanel() {
       <section className="panel">
         <h2>{t('Ce qui est sauvegardé')}</h2>
         <p className="muted">
-          {t('Les volumes nommés des projets, volume par volume, depuis la page du projet (onglet Volumes et sauvegardes) : tous les jours ou toutes les heures, en gardant les N dernières. Un volume utilisé par un service marqué')} <span className="mono">x-forgeyard: {'{ backup: { type: postgres } }'}</span>{' '}
+          {t('Les volumes des projets et des apps, volume par volume, depuis leur page (onglet Volumes et sauvegardes) : tous les jours ou toutes les heures, en gardant les N dernières. Le volume d’une app postgres (image officielle) ou d’un service marqué')} <span className="mono">x-forgeyard: {'{ backup: { type: postgres } }'}</span>{' '}
           {t('est sauvegardé avec pg_dump, une copie cohérente de la base. Une restauration va toujours dans un volume neuf.')}
         </p>
       </section>
     </>
+  )
+}
+
+/** Admins: how much of the nodes the apps can reserve. */
+function CapacityPanel() {
+  const [form, setForm] = useState<{ memory: string; cpu: string } | null>(null)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const loaded = (o: Overcommit) => setForm({ memory: String(o.memoryPercent), cpu: String(o.cpuPercent) })
+  useEffect(() => {
+    api.capacitySettings().then(loaded, (err) => setError(errorMessage(err)))
+  }, [])
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    setSaved(false)
+    try {
+      loaded(await api.saveCapacitySettings({ memoryPercent: Number(form!.memory), cpuPercent: Number(form!.cpu) }))
+      setSaved(true)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!form) return error ? <p className="error">{error}</p> : null
+  return (
+    <form className="panel" onSubmit={save}>
+      <h2>{t('Sur-engagement')}</h2>
+      <p className="muted">
+        {t('Chaque app réserve sa mémoire maximale sur son node, même arrêtée, et du CPU si elle en demande. À 100 %, les apps se partagent la machine moins 10 % gardés pour son système. Au-delà, on accepte plus d’apps que la machine ne peut en servir si toutes utilisent leur maximum en même temps : à court de mémoire, elle arrête des apps.')}
+      </p>
+      <div className="form-row">
+        <label className="field">
+          <span>{t('RAM (%)')}</span>
+          <input type="number" min={100} max={1000} value={form.memory} onChange={(e) => setForm({ ...form, memory: e.target.value })} required />
+        </label>
+        <label className="field">
+          <span>{t('CPU (%)')}</span>
+          <input type="number" min={100} max={1000} value={form.cpu} onChange={(e) => setForm({ ...form, cpu: e.target.value })} required />
+        </label>
+      </div>
+      <p className="muted">{t('Vérifié à la création, au déplacement et quand une app demande plus. Les apps déjà là continuent de tourner.')}</p>
+      {error && <p className="error">{error}</p>}
+      <div className="panel-footer">
+        {saved && <span className="muted">{t('Enregistré.')}</span>}
+        <span className="spacer" />
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? t('Enregistrement…') : t('Enregistrer')}
+        </button>
+      </div>
+    </form>
   )
 }
 

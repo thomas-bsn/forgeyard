@@ -58,6 +58,8 @@ type nodeResponse struct {
 	UpdateStep    string   `json:"updateStep,omitempty"` // download, restart
 	UpdateError   string   `json:"updateError,omitempty"`
 	GPUs          nodeGpus `json:"gpus"` // what Docker gives containers, as the agent last found
+	// Capacity is what its apps reserve and what they can, in the list of nodes.
+	Capacity *nodeCapacity `json:"capacity,omitempty"`
 }
 
 // nodes.relayed: how Forgeyard's machine passes a relayed node its visits.
@@ -130,6 +132,12 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	out := make([]nodeResponse, len(list))
 	for i, n := range list {
 		out[i] = s.toNodeResponse(n)
+		c, err := s.nodeCapacity(r.Context(), s.store.Queries, n)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		out[i].Capacity = &c
 	}
 	writeJSON(w, http.StatusOK, out)
 }

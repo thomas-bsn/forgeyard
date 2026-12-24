@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/thomas-bsn/forgeyard/internal/store/db"
 )
@@ -168,6 +169,9 @@ func (s *Server) handleGetMember(w http.ResponseWriter, r *http.Request) {
 	p.PublicProjects = int64(len(p.Projects))
 	if events, err := s.store.ListMemberActivity(ctx, db.ListMemberActivityParams{OwnerID: u.ID, Limit: 10}); err == nil {
 		for _, e := range events {
+			if e.Kind == eventError {
+				e.Message, _, _ = strings.Cut(e.Message, " : ") // the details are its owner's: they may name a host folder
+			}
 			p.Activity = append(p.Activity, memberActivity{At: e.At, Kind: e.Kind, App: e.AppName, Message: e.Message})
 		}
 	}

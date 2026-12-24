@@ -1,10 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
-import { AppLogo, AreaChart, CopyField, formatBytes, LOGO_COLORS, Modal, OwnerChip, since, Switch, upFor, useRedeploy } from './ui'
+import HostAccessProblems, { RunUserField } from './HostAccess'
+import { api, errorMessage, type BindMount, type BindNode, type App, type AppEvent, type AppInput, type AppState, type AppUsage, type Container, type GithubSource, type GpuRequest, type Node, type NodeChoice, type NodeGpus, type Stack } from './api'
+import { toInput } from './appInput'
+import { AppLogo, AreaChart, CopyField, formatBytes, hasRoom, LOGO_COLORS, Modal, OwnerChip, roomLeft, since, Switch, upFor, useRedeploy } from './ui'
 import { ImageCropper } from './Cropper'
-import { ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
+import { AppVolumes, ProjectDetail, ProjectFormModal, ProjectLogo, projectStates } from './Projects'
+import GithubPick from './GithubPick'
 import { AppNetworkTab } from './Network'
 import Access, { RoleBadge } from './Access'
+import Versions from './Versions'
 import { formatDateTime, formatNumber, formatTime, lang, t } from './i18n'
 // xterm.js is large: it loads only when a terminal opens.
 const Terminal = lazy(() => import('./Terminal'))
@@ -605,11 +609,11 @@ function hubLogoURL(image: string): string | undefined {
 }
 
 function nodeChoiceLabel(c: NodeChoice): string {
-  return `${c.name} · ${t('{size} libres', { size: formatBytes(c.freeMemoryBytes) })} · ${c.cpus} CPU · ${c.apps > 1 ? t('{n} apps', { n: c.apps }) : t('{n} app', { n: c.apps })}${c.recommended ? ` ${t('(recommandée)')}` : ''}`
+  return `${c.name} · ${t('{size} libres', { size: formatBytes(c.freeMemoryBytes) })} · ${c.cpus} CPU · ${c.apps > 1 ? t('{n} apps', { n: c.apps }) : t('{n} app', { n: c.apps })}${roomLeft(c)}${c.recommended ? ` ${t('(recommandée)')}` : ''}`
 }
 
 // compose: a docker-compose.yml, deployed as a project (its form is in Projects.tsx).
-export type Source = 'image' | 'dockerfile' | 'compose' | 'sandbox'
+export type Source = 'image' | 'dockerfile' | 'compose' | 'sandbox' | 'github'
 
 // The systems a sandbox starts from in one click; any other image works too.
 const sandboxSystems = [
@@ -654,12 +658,12 @@ const sourceIcons: Record<string, ReactNode> = {
   ),
 }
 
-const sources: { key: Source | 'github'; label: string; soon?: boolean }[] = [
+const sources: { key: Source; label: string }[] = [
   { key: 'image', label: 'Image' },
   { key: 'dockerfile', label: 'Dockerfile' },
   { key: 'compose', label: 'Docker Compose' },
   { key: 'sandbox', label: 'Sandbox' },
-  { key: 'github', label: 'GitHub', soon: true },
+  { key: 'github', label: 'GitHub' },
 ]
 
 /** Where a new app comes from. disabled: the sources that cannot be picked (an app's kind is set at creation). */
@@ -673,12 +677,11 @@ export function SourcePick({ source, onPick, disabled }: { source: Source; onPic
           role="radio"
           aria-checked={source === s.key}
           className={`source-chip ${source === s.key ? 'on' : ''}`}
-          disabled={s.soon || (s.key !== 'github' && disabled?.(s.key))}
-          onClick={() => s.key !== 'github' && onPick(s.key)}
+          disabled={disabled?.(s.key)}
+          onClick={() => onPick(s.key)}
         >
           {sourceIcons[s.key]}
           {s.label}
-          {s.soon && <span className="soon">{t('bientôt')}</span>}
         </button>
       ))}
     </div>
@@ -760,10 +763,11 @@ function AppFormModal({
   onSubmit: (input: AppInput, logo?: string, bindMounts?: BindMount[]) => Promise<void>
   onClose: () => void
 }) {
-  const [source, setSource] = useState<Source>(initialSource ?? (initial?.kind === 'sandbox' ? 'sandbox' : initial?.dockerfile ? 'dockerfile' : 'image'))
+  const [source, setSource] = useState<Source>(initialSource ?? (initial?.kind === 'sandbox' ? 'sandbox' : initial?.github ? 'github' : initial?.dockerfile ? 'dockerfile' : 'image'))
   const [name, setName] = useState(initial?.name ?? '')
-  const [image, setImage] = useState(initial?.dockerfile ? '' : (initial?.image ?? ''))
+  const [image, setImage] = useState(initial?.dockerfile || initial?.github ? '' : (initial?.image ?? ''))
   const [dockerfile, setDockerfile] = useState(initial?.dockerfile ?? '')
+  const [github, setGithub] = useState<GithubSource>(initial?.github ?? { installationId: 0, repoId: 0, branch: '', context: '', dockerfile: '' })
   const [logo, setLogo] = useState('')
   const [choices, setChoices] = useState<NodeChoice[]>([])
   const [nodeId, setNodeId] = useState(0)
@@ -790,11 +794,11 @@ function AppFormModal({
     if (!admin) return
     api.nodeChoices().then((c) => {
       setChoices(c)
-      setNodeId(c.find((x) => x.recommended)?.id ?? 0)
+      setNodeId((c.find((x) => hasRoom(x, 512, 0)) ?? c[0])?.id ?? 0)
     }, () => {})
   }, [admin, initial])
   // The logo preview follows the image once typing pauses, not at every key (each name is looked up).
-  const logoImage = source === 'dockerfile' ? dockerfileBase(dockerfile) : image
+  const logoImage = source === 'dockerfile' ? dockerfileBase(dockerfile) : source === 'github' ? '' : image
   const sandbox = source === 'sandbox'
   const [settledImage, setSettledImage] = useState(logoImage)
   useEffect(() => {
@@ -826,6 +830,7 @@ function AppFormModal({
     if (!portTouched && suggestedKey) setPort(suggestedKey.split(',')[0])
   }, [suggestedKey, portTouched])
   const [memory, setMemory] = useState(String(initial?.memoryMb ?? 512))
+  const [cpu, setCpu] = useState(initial?.cpuReservation ? String(initial.cpuReservation) : '')
   // The saved variables come back as names only: a row keeps its value until a new one is typed.
   const [env, setEnv] = useState<{ key: string; value: string; kept?: boolean }[]>((initial?.envKeys ?? []).map((key) => ({ key, value: '', kept: true })))
   // Volumes start with the paths the image keeps (its VOLUMEs), until they are edited by hand.
@@ -852,6 +857,7 @@ function AppFormModal({
   }
   const keptCount = volumes.filter((v) => v.trim()).length
   const [gpu, setGpu] = useState<GpuRequest | undefined>(initial?.gpu)
+  const [runUser, setRunUser] = useState(initial?.user ?? '')
   const [envOpen, setEnvOpen] = useState(env.length > 0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -872,15 +878,18 @@ function AppFormModal({
         {
           name: initial ? undefined : name,
           kind: initial ? undefined : sandbox ? 'sandbox' : 'web',
-          image: source === 'dockerfile' ? '' : image,
+          image: source === 'dockerfile' || source === 'github' ? '' : image,
           dockerfile: source === 'dockerfile' ? dockerfile : '',
+          github: source === 'github' ? github : undefined,
           port: Number(port),
           memoryMb: Number(memory),
+          cpuReservation: Number(cpu) || undefined,
           env: vars,
           keepEnv: keep.length ? keep : undefined,
           volumes: volumes.map((v) => v.trim()).filter(Boolean),
           nodeId: nodeId || undefined,
           gpu,
+          user: runUser.trim() || undefined,
         },
         logo || undefined,
         useBinds ? bindMounts : undefined,
@@ -901,10 +910,11 @@ function AppFormModal({
 
   const chosen = typeof node === 'object' ? node : undefined
   const previewNode = useBinds ? bindNode : chosen
-  // The memory limit is a ceiling, not a reservation: an app uses what it needs, so a limit above the free
-  // memory only warns. Without a measure yet, the row is left out rather than shown as full.
+  // The memory limit is reserved on the node, but an app only uses what it needs: a limit that fits in the
+  // reservations and is above the free memory only warns. Without a measure yet, the row is left out rather than shown as full.
   const free = chosen?.freeMemoryBytes || undefined
-  const overFree = free !== undefined && Number(memory) * 1024 * 1024 > free
+  const full = !useBinds && !!chosen && !hasRoom(chosen, Number(memory), Number(cpu))
+  const overFree = !full && free !== undefined && Number(memory) * 1024 * 1024 > free
   const aside = (
     <>
       <span className="aside-label">{t('Aperçu')}</span>
@@ -944,6 +954,7 @@ function AppFormModal({
             {choices.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+                {roomLeft(c)}
                 {c.recommended ? ` ${t('(recommandé)')}` : ''}
               </option>
             ))}
@@ -969,14 +980,27 @@ function AppFormModal({
                 <dd className={overFree ? 'state-warn' : ''}>{formatBytes(free)}</dd>
               </>
             )}
+            {!useBinds && !!chosen?.memoryAllocatableBytes && (
+              <>
+                <dt>{t('RAM réservée')}</dt>
+                <dd className={full ? 'state-warn' : ''}>{formatBytes(chosen.memoryReservedBytes)} / {formatBytes(chosen.memoryAllocatableBytes)}</dd>
+                <dt>{t('CPU réservé')}</dt>
+                <dd className={full ? 'state-warn' : ''}>{formatNumber(chosen.cpuReserved)} / {formatNumber(chosen.cpuAllocatable)}</dd>
+              </>
+            )}
           </>
         )}
         <dt>{t('Données')}</dt>
         <dd>{useBinds ? `${t('{n} accès hôte', { n: bindMounts.length })}${keptCount ? ` · ${t('{n} volume(s)', { n: keptCount })}` : ''}` : sandbox ? t('/root gardé') : keptCount ? (keptCount > 1 ? t('{n} volumes', { n: keptCount }) : t('{n} volume', { n: keptCount })) : t('non gardées')}</dd>
         {useBinds && <><dt>{t('Autorisation')}</dt><dd>{superadmin ? t('Automatique (superadmin)') : t('À approuver par un superadmin')}</dd></>}
         <dt>{t('Source')}</dt>
-        <dd>{sandbox ? t('Linux, accès SSH') : source === 'dockerfile' ? t('construite') : t('téléchargée')}</dd>
+        <dd>{sandbox ? t('Linux, accès SSH') : source === 'dockerfile' || source === 'github' ? t('construite') : t('téléchargée')}</dd>
       </dl>
+      {full && (
+        <p className="aside-note aside-warn">
+          {t('Ce node n’a plus assez de place à réserver pour cette app : baissez sa mémoire ou son CPU, choisissez un autre node, ou augmentez le sur-engagement dans Réglages › Capacité.')}
+        </p>
+      )}
       {overFree && (
         <p className="aside-note aside-warn">
           {t('La limite ({memory} Mo) dépasse la mémoire libre du node : l’app démarre quand même, elle n’en prend que ce qu’elle utilise. Si elle monte jusque-là, elle risque d’être arrêtée faute de mémoire.', { memory })}
@@ -1029,6 +1053,8 @@ function AppFormModal({
           <input className="mono" value={image} onChange={(e) => setImage(e.target.value)} placeholder="nginx:alpine" required autoFocus={!!initial} />
           <small>{t('Une image publiée : Docker Hub, ghcr.io…')}</small>
         </label>
+      ) : source === 'github' ? (
+        <GithubPick value={github} onChange={setGithub} />
       ) : (
         <label className="field">
           <span>Dockerfile</span>
@@ -1078,8 +1104,12 @@ function AppFormModal({
           <span>{t('Mémoire (Mo)')}</span>
           <input type="number" min={64} max={16384} step={64} value={memory} onChange={(e) => setMemory(e.target.value)} required />
         </label>
+        <label className="field">
+          <span>{t('CPU réservé (cœurs)')}</span>
+          <input type="number" min={0} max={256} step="any" value={cpu} onChange={(e) => setCpu(e.target.value)} placeholder={t('aucun')} title={t('Gardé pour l’app sur son node, facultatif : elle passe avant les autres quand le CPU manque, sans être limitée.')} />
+        </label>
       </div>
-      {!initial && source !== 'compose' && (
+      {!initial && source !== 'compose' && source !== 'github' && (
         <div className="field">
           <div className="setting-row">
             <Switch checked={useBinds} onChange={(value) => { setUseBinds(value); if (!value && !admin) setNodeId(0) }} label={t('Monter un dossier du node')} />
@@ -1204,6 +1234,7 @@ function AppFormModal({
           </small>
         </div>
       </details>
+      <RunUserField value={runUser} onChange={setRunUser} saved={initial} sandbox={sandbox} locked={!!initial?.bindMounts?.length && !canReveal} disabled={busy} />
       <GpuSection value={gpu} onChange={setGpu} nodeId={initial?.nodeId ?? (nodeId || undefined)} disabled={busy} />
       <input
         ref={logoFile}
@@ -1234,7 +1265,7 @@ function AppFormModal({
   )
 }
 
-type DetailTab = 'observability' | 'logs' | 'terminal' | 'network' | 'events' | 'access'
+type DetailTab = 'observability' | 'logs' | 'terminal' | 'network' | 'volumes' | 'versions' | 'events' | 'access'
 
 function BindChangeModal({ app, admin, superadmin, onClose, onSubmitted, onRevoked }: { app: App; admin: boolean; superadmin: boolean; onClose: () => void; onSubmitted: (id: number) => void; onRevoked: () => void }) {
   const [nodes, setNodes] = useState<BindNode[]>([])
@@ -1323,20 +1354,7 @@ function AppDetail({
 
   // Changes one setting of the app, keeping the rest of its configuration as it is (variables by name).
   function saveConfig(full: App, change: { port?: number; memoryMb?: number }) {
-    return run(async () =>
-      setFull(
-        await api.updateApp(app.id, {
-          image: full.dockerfile ? '' : full.image,
-          dockerfile: full.dockerfile ?? '',
-          port: change.port ?? full.port,
-          memoryMb: change.memoryMb ?? full.memoryMb,
-          env: {},
-          keepEnv: full.envKeys,
-          volumes: full.volumes.filter((v) => !v.builtin).map((v) => v.path),
-          gpu: full.gpu,
-        }),
-      ),
-    )
+    return run(async () => setFull(await api.updateApp(app.id, { ...toInput(full), ...change })))
   }
 
   const [memoryDraft, setMemoryDraft] = useState<string | null>(null)
@@ -1479,6 +1497,8 @@ function AppDetail({
         {!!app.bindMounts?.length && <section className="field">
           <h3>{t('Accès aux fichiers hôtes')}</h3>
           <p>{app.bindAuthorized ? t('Autorisation approuvée') : t('Autorisation révoquée')}</p>
+          <HostAccessProblems app={app} />
+          {app.bindAccess?.some((a) => a.read === 'unknown' || a.write === 'unknown') && <p className="hint">{t('Les droits de l’app sur ces dossiers n’ont pas pu être vérifiés.')}</p>}
           {bindsRevoked && <p className="hint">{app.state === 'node-offline'
             ? t('Node hors ligne : l’arrêt sera appliqué à sa reconnexion et reste à confirmer.')
             : ['stopped', 'exited', 'finished', 'completed'].includes(app.state)
@@ -1494,6 +1514,14 @@ function AppDetail({
           <dd className="mono">forgeyard-app-{app.id}</dd>
           <dt>Image</dt>
           <dd className="mono">{app.image}</dd>
+          {full?.github && (
+            <>
+              <dt>GitHub</dt>
+              <dd className="mono">
+                {full.github.repo} · {full.github.branch} · {full.github.commit?.slice(0, 7)}
+              </dd>
+            </>
+          )}
           {app.kind === 'web' && (
             <>
               <dt>Port</dt>
@@ -1568,10 +1596,22 @@ function AppDetail({
               </form>
             )}
           </dd>
+          {!!app.cpuReservation && (
+            <>
+              <dt>{t('CPU réservé')}</dt>
+              <dd>{t('{n} cœurs', { n: formatNumber(app.cpuReservation) })}</dd>
+            </>
+          )}
           {app.gpu && (
             <>
               <dt>GPU</dt>
               <dd>{app.gpuNames?.length ? app.gpuNames.join(', ') : app.gpu.all ? t('tous les GPU du node') : app.gpu.ids?.join(', ')}</dd>
+            </>
+          )}
+          {(app.runAs || app.user) && (
+            <>
+              <dt>{t('Utilisateur')}</dt>
+              <dd className="mono">{app.runAs || app.user}</dd>
             </>
           )}
           <dt>{t('Données')}</dt>
@@ -1680,7 +1720,7 @@ function AppDetail({
       </aside>
 
       <main className="detail-main">
-        <DetailTabs tab={tab} onTab={setTab} label={t('Vues de l’app')} withTerminal={isOwner} withNetwork withAccess />
+        <DetailTabs tab={tab} onTab={setTab} label={t('Vues de l’app')} withTerminal={isOwner} withNetwork withVolumes={!app.stackId && app.volumes.length > 0} withVersions={!app.stackId} withAccess />
         {tab === 'observability' && (
           <Observability
             m={{
@@ -1708,6 +1748,8 @@ function AppDetail({
             <div className="empty-state">{t('L’app doit être en ligne pour ouvrir un terminal.')}</div>
           ))}
         {tab === 'network' && <AppNetworkTab app={app} onChange={onChange} />}
+        {tab === 'volumes' && <AppVolumes app={app} onChange={onChange} />}
+        {tab === 'versions' && <Versions app={app} canRestore={canWrite} onChange={onChange} />}
         {tab === 'events' && <Events eventsKey={`app-${app.id}`} load={() => api.appEvents(app.id)} />}
         {tab === 'access' && <Access kind="apps" id={app.id} name={app.name} owner={isOwner} onTransferred={() => go('apps')} />}
       </main>
@@ -2058,6 +2100,8 @@ function DetailTabs({
   label,
   withTerminal,
   withNetwork,
+  withVolumes,
+  withVersions,
   withAccess,
 }: {
   tab: DetailTab
@@ -2065,6 +2109,8 @@ function DetailTabs({
   label: string
   withTerminal?: boolean
   withNetwork?: boolean
+  withVolumes?: boolean
+  withVersions?: boolean
   withAccess?: boolean
 }) {
   return (
@@ -2075,6 +2121,8 @@ function DetailTabs({
           ['logs', t('Logs')],
           ...(withTerminal ? ([['terminal', t('Terminal')]] as const) : []),
           ...(withNetwork ? ([['network', t('Réseau')]] as const) : []),
+          ...(withVolumes ? ([['volumes', t('Volumes et sauvegardes')]] as const) : []),
+          ...(withVersions ? ([['versions', t('Versions')]] as const) : []),
           ['events', t('Événements')],
           ...(withAccess ? ([['access', t('Accès')]] as const) : []),
         ] as const

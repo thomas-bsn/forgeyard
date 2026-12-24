@@ -22,36 +22,44 @@ type AccountRequest struct {
 }
 
 type App struct {
-	ID             int64
-	Name           string
-	OwnerID        int64
-	NodeID         int64
-	Image          string
-	Port           int64
-	EnvSealed      string
-	Running        int64
-	MemoryMb       int64
-	Generation     int64
-	DnsName        string
-	CreatedAt      int64
-	UpdatedAt      int64
-	Public         int64
-	LogoMode       string
-	LogoColor      string
-	LogoUpdatedAt  int64
-	CrashSuspended int64
-	MovingFrom     int64
-	MovedAt        int64
-	Dockerfile     string
-	Kind           string
-	PortSource     string
-	Volumes        string
-	StackID        int64
-	Service        string
-	ServiceSpec    string
-	Gpu            string
-	BindMounts     string
-	BindAuthorized int64
+	ID              int64
+	Name            string
+	OwnerID         int64
+	NodeID          int64
+	Image           string
+	Port            int64
+	EnvSealed       string
+	Running         int64
+	MemoryMb        int64
+	Generation      int64
+	DnsName         string
+	CreatedAt       int64
+	UpdatedAt       int64
+	Public          int64
+	LogoMode        string
+	LogoColor       string
+	LogoUpdatedAt   int64
+	CrashSuspended  int64
+	MovingFrom      int64
+	MovedAt         int64
+	Dockerfile      string
+	Kind            string
+	PortSource      string
+	Volumes         string
+	StackID         int64
+	Service         string
+	ServiceSpec     string
+	Gpu             string
+	BindMounts      string
+	BindAuthorized  int64
+	RunUser         string
+	CpuMillis       int64
+	VolumeOverrides string
+	BackupKey       string
+	PinnedImage     string
+	DeployedBy      sql.NullInt64
+	Github          string
+	GithubState     string
 }
 
 type AppEvent struct {
@@ -63,10 +71,34 @@ type AppEvent struct {
 	ActorID sql.NullInt64
 }
 
+type AppID struct {
+	Last int64
+}
+
 type AppLogo struct {
 	AppID       int64
 	ContentType string
 	Data        []byte
+}
+
+type AppVersion struct {
+	ID          int64
+	AppID       int64
+	Generation  int64
+	NodeID      int64
+	Image       string
+	Dockerfile  string
+	ImageDigest string
+	Port        int64
+	EnvSealed   string
+	MemoryMb    int64
+	CpuMillis   int64
+	Volumes     string
+	Gpu         string
+	RunUser     string
+	DeployedBy  sql.NullInt64
+	OnlineAt    int64
+	Github      string
 }
 
 type Avatar struct {
@@ -77,7 +109,8 @@ type Avatar struct {
 
 type BackupPolicy struct {
 	ID           int64
-	StackID      int64
+	StackID      sql.NullInt64
+	AppID        sql.NullInt64
 	Volume       string
 	Schedule     string
 	Hour         int64
@@ -98,6 +131,7 @@ type BackupRestore struct {
 	Status    string
 	Error     string
 	CreatedAt int64
+	NodeID    sql.NullInt64
 }
 
 type Banner struct {
@@ -131,6 +165,19 @@ type ContainerEvent struct {
 	At      int64
 	Kind    string
 	Message string
+}
+
+type GithubDelivery struct {
+	ID         string
+	ReceivedAt int64
+	Event      string
+	Body       string
+}
+
+type GithubUser struct {
+	UserID      int64
+	Login       string
+	TokenSealed string
 }
 
 type ImageLogo struct {
