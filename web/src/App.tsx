@@ -29,9 +29,20 @@ function takeAuthStatus(): string | null {
   return discord ?? `link-${link}`
 }
 
+/** The result of a trip to GitHub (?github=…), read once like takeAuthStatus. */
+function takeGithubStatus(): string | null {
+  const url = new URL(window.location.href)
+  const status = url.searchParams.get('github')
+  if (!status) return null
+  url.searchParams.delete('github')
+  window.history.replaceState(null, '', url)
+  return status
+}
+
 export default function App() {
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [authStatus] = useState(takeAuthStatus)
+  const [githubStatus] = useState(takeGithubStatus)
 
   async function load() {
     try {
@@ -74,6 +85,6 @@ export default function App() {
     case 'login':
       return <Login instance={state.instance} authStatus={authStatus} onDone={load} />
     case 'ready':
-      return <Dashboard instance={state.instance} user={state.user} onLogout={load} onRefresh={load} />
+      return <Dashboard githubStatus={githubStatus} instance={state.instance} user={state.user} onLogout={load} onRefresh={load} />
   }
 }

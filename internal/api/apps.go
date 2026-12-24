@@ -46,9 +46,11 @@ type appInput struct {
 	Kind  string `json:"kind"` // at creation: web (default) or sandbox
 	Image string `json:"image"`
 	// Dockerfile, when set, is built on the node instead of pulling Image, which Forgeyard then names.
-	Dockerfile string            `json:"dockerfile"`
-	Port       int               `json:"port"`
-	Env        map[string]string `json:"env"`
+	Dockerfile string `json:"dockerfile"`
+	// GitHub, when set, is the repository the node builds the image from.
+	GitHub *githubSource     `json:"github,omitempty"`
+	Port   int               `json:"port"`
+	Env    map[string]string `json:"env"`
 	// KeepEnv names the variables of the app left as they are: their values are never sent back to the form.
 	KeepEnv  []string `json:"keepEnv"`
 	MemoryMB int      `json:"memoryMb"`
@@ -84,7 +86,12 @@ func (in *appInput) validate(creating bool) string {
 		return "nom : 1 à 32 caractères parmi a-z, 0-9 et -, sans tiret au début ni à la fin (il devient le sous-domaine)"
 	}
 	in.Dockerfile = strings.TrimSpace(strings.ReplaceAll(in.Dockerfile, "\r\n", "\n"))
-	if in.Dockerfile != "" {
+	if in.GitHub != nil {
+		if msg := in.GitHub.validate(); msg != "" {
+			return msg
+		}
+		in.Image, in.Dockerfile = "", ""
+	} else if in.Dockerfile != "" {
 		if len(in.Dockerfile) > 64<<10 {
 			return "Dockerfile trop long : 64 Ko au maximum"
 		}
@@ -273,13 +280,20 @@ func (s *Server) desiredState(ctx context.Context, nodeID int64) (*agentpb.Desir
 		if s.agentIgnoresUser(nodeID, a.RunUser) || (len(overrides) > 0 && s.checkAppBackups(nodeID) != nil) {
 			running = false
 		}
+		if s.agentIgnoresGithub(nodeID, a.Github) {
+			running = false
+		}
+		source, err := s.githubSpec(ctx, a, nodeID, running)
+		if err != nil {
+			return nil, err
+		}
 		image, built := runImage(a)
 		d.Apps = append(d.Apps, &agentpb.AppSpec{
 			Id: a.ID, Name: a.Name, Image: image, BuiltImage: built, Port: int32(a.Port), Env: env,
 			Hostname: webHost(c, a), Running: running, BindMounts: binds, BindAuthorized: a.BindAuthorized != 0, ProtectedHostPaths: s.protectedBindPaths(node),
 			MemoryBytes: a.MemoryMb << 20, Generation: a.Generation, Leaving: a.MovingFrom == nodeID,
 			Dockerfile: a.Dockerfile, Sandbox: a.Kind == kindSandbox, Volumes: appVolumes(a), Stack: stacks[a.ID], Gpu: appGpu(a).spec(),
-			CpuMillis: a.CpuMillis, User: a.RunUser, VolumeOverrides: overrides,
+			CpuMillis: a.CpuMillis, User: a.RunUser, Github: source, VolumeOverrides: overrides,
 		})
 	}
 	if node.IsLocal != 0 {
@@ -522,6 +536,8 @@ type appResponse struct {
 	WaitingFor     string      `json:"waitingFor,omitempty"` // what a service of a stack waits for to start
 	Role           string      `json:"role,omitempty"`       // the caller's role when it is given to them: viewer or contributor
 	Via            string      `json:"via,omitempty"`        // "project" when an app has it from its project
+
+	GitHub *githubSource `json:"github,omitempty"` // the repository it is built from, for who may change the app
 }
 
 // toAppResponse describes an app. localHost is the host Forgeyard is reached at, used as the address of its
@@ -588,6 +604,9 @@ func (s *Server) toAppResponse(a db.App, ownerName string, ownerSuspended bool, 
 	}
 	if s.agentIgnoresUser(a.NodeID, a.RunUser) {
 		resp.State, resp.Error = "error", errAgentUser
+	}
+	if s.agentIgnoresGithub(a.NodeID, a.Github) {
+		resp.State, resp.Error = "error", errAgentGithub
 	}
 	return resp
 }
@@ -770,7 +789,7 @@ func (s *Server) writeApp(w http.ResponseWriter, r *http.Request, status int, a 
 			return
 		}
 		resp.EnvKeys = envKeys(env)
-		resp.Dockerfile = a.Dockerfile
+		resp.Dockerfile, resp.GitHub = a.Dockerfile, githubOf(a.Github)
 	}
 	writeJSON(w, status, resp)
 }
@@ -859,6 +878,20 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errAgentUser)
 		return
 	}
+	if in.GitHub != nil {
+		candidates = slices.DeleteFunc(candidates, func(n db.Node) bool { return s.agentIgnoresGithub(n.ID, "github") })
+		if len(candidates) == 0 {
+			writeError(w, http.StatusConflict, errAgentGithub)
+			return
+		}
+		if in.GitHub, err = s.chooseGithub(ctx, currentUser(r).ID, *in.GitHub); err != nil {
+			if !writeGithubError(w, err) {
+				s.internalError(w, r, err)
+			}
+			return
+		}
+		in.Image = in.GitHub.image(in.Name)
+	}
 	sealed, err := s.sealEnv(in.Env)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -877,7 +910,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		app, err = q.CreateApp(ctx, db.CreateAppParams{
-			Name: in.Name, OwnerID: currentUser(r).ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port),
+			Name: in.Name, OwnerID: currentUser(r).ID, NodeID: node.ID, Kind: in.Kind, Image: in.Image, Dockerfile: in.Dockerfile, Github: sealGithub(in.GitHub), Port: int64(in.Port),
 			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User,
 			EnvSealed: sealed, MemoryMb: int64(in.MemoryMB), CpuMillis: cpu, DeployedBy: deployer(r), CreatedAt: now, UpdatedAt: now,
 		})
@@ -915,6 +948,7 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 
 	s.appEventBy(app.ID, currentUser(r).ID, eventInfo, "Créée par "+currentUser(r).DisplayName+" sur le node "+node.Name)
 	s.logger.Info("app created", "app", app.Name, "image", app.Image, "node", node.Name, "by", currentUser(r).DisplayName)
+	s.githubDeploying(app)
 	s.push(ctx, node.ID)
 	s.writeApp(w, r, http.StatusCreated, app, true)
 }
@@ -999,6 +1033,39 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 			return
 		}
 	}
+	// Editing the rest keeps the commit; another repository or branch starts from its head, for someone who
+	// can read it. The one of a previous version was checked back then.
+	keepGithub := version == nil && in.GitHub.same(githubOf(a.Github))
+	if keepGithub && errors.Is(s.checkGithubProver(r.Context(), a, *githubOf(a.Github)), errGithubProver) {
+		// Choosing the same repository again, by a new owner who can read it, takes it over.
+		if allowed, err := s.can(r.Context(), currentUser(r), appResource(a), actGithub); err == nil && allowed {
+			_, err = s.chooseGithub(r.Context(), currentUser(r).ID, *in.GitHub)
+			keepGithub = err != nil
+		}
+	}
+	if in.GitHub != nil && !keepGithub {
+		if s.agentIgnoresGithub(a.NodeID, "github") {
+			writeError(w, http.StatusConflict, errAgentGithub)
+			return
+		}
+		if version == nil {
+			allowed, err := s.can(r.Context(), currentUser(r), appResource(a), actGithub)
+			if err == nil && !allowed {
+				writeError(w, http.StatusForbidden, errRole)
+				return
+			}
+			if err == nil {
+				in.GitHub, err = s.chooseGithub(r.Context(), currentUser(r).ID, *in.GitHub)
+			}
+			if err != nil {
+				if !writeGithubError(w, err) {
+					s.internalError(w, r, err)
+				}
+				return
+			}
+		}
+		in.Image = in.GitHub.image(a.Name)
+	}
 	sealed, err := s.sealEnv(in.Env)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -1016,6 +1083,14 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 		if err := s.checkGrowth(r.Context(), q, appReservation(current), reservation{int64(in.MemoryMB), cpu}, current.NodeID, current.MovingFrom); err != nil {
 			return err
 		}
+		if keepGithub {
+			// The commit is the one of now: a push may have come since.
+			now := githubOf(current.Github)
+			if !in.GitHub.same(now) {
+				return errAppChanged
+			}
+			in.GitHub, in.Image = now, current.Image
+		}
 		pinned := ""
 		if version != nil {
 			pinned = version.ImageDigest
@@ -1023,7 +1098,7 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 			pinned = current.PinnedImage // still the version it went back to
 		}
 		a, err = q.UpdateAppConfig(r.Context(), db.UpdateAppConfigParams{
-			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User, Image: in.Image, Dockerfile: in.Dockerfile, Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
+			Volumes: string(must(json.Marshal(in.Volumes))), Gpu: sealGpu(in.GPU), RunUser: in.User, Image: in.Image, Dockerfile: in.Dockerfile, Github: sealGithub(in.GitHub), Port: int64(in.Port), EnvSealed: sealed, MemoryMb: int64(in.MemoryMB),
 			CpuMillis: cpu, PinnedImage: pinned, DeployedBy: deployer(r), UpdatedAt: time.Now().Unix(), ID: a.ID,
 		})
 		if err == nil && version != nil {
@@ -1035,7 +1110,7 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	if writeCapacityError(w, err) {
+	if writeCapacityError(w, err) || writeGithubError(w, err) {
 		return
 	}
 	if err != nil {
@@ -1050,8 +1125,14 @@ func (s *Server) deployConfig(w http.ResponseWriter, r *http.Request, a db.App, 
 	if a.Dockerfile != "" {
 		source = "Dockerfile"
 	}
+	if in.GitHub != nil {
+		source = in.GitHub.at()
+	}
 	s.appEventBy(a.ID, currentUser(r).ID, eventInfo, "Configuration modifiée par "+currentUser(r).DisplayName+" : "+source)
 	s.logger.Info("app updated", "app", a.Name, "image", a.Image, "by", currentUser(r).DisplayName)
+	if a.Running != 0 {
+		s.githubDeploying(a)
+	}
 	s.push(r.Context(), a.NodeID)
 	s.writeApp(w, r, http.StatusOK, a, true)
 }
@@ -1089,7 +1170,22 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "action inconnue")
 		return
 	}
+	var head *githubSource // redeploying an app from GitHub takes its branch's latest commit
+	if src := githubOf(a.Github); src != nil && action == "redeploy" {
+		var err error
+		if head, err = s.githubAppHead(r.Context(), a, *src); err != nil {
+			if !writeGithubError(w, err) {
+				s.internalError(w, r, err)
+			}
+			return
+		}
+	}
 	err := s.store.InTx(r.Context(), func(q *db.Queries) error {
+		if head != nil {
+			if err := useGithubHead(r.Context(), q, a, head); err != nil {
+				return err
+			}
+		}
 		current, err := q.GetApp(r.Context(), a.ID)
 		if err != nil {
 			return err
@@ -1113,11 +1209,15 @@ func (s *Server) handleAppAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
+	if writeGithubError(w, err) {
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
 	if params.Running == 1 {
+		s.githubDeploying(a)
 		// Starting again gives a crash-suspended app a fresh count.
 		if err := s.store.ClearCrashSuspension(r.Context(), a.ID); err != nil {
 			s.internalError(w, r, err)

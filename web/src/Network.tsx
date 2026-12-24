@@ -85,6 +85,7 @@ async function setAppPort(appId: number, port: number) {
   await api.updateApp(appId, {
     image: a.dockerfile ? '' : a.image,
     dockerfile: a.dockerfile ?? '',
+    github: a.github,
     port,
     memoryMb: a.memoryMb,
     cpuReservation: a.cpuReservation,

@@ -24,7 +24,7 @@ func deployer(r *http.Request) sql.NullInt64 {
 // runImage is the image a node runs for an app, and the one it built earlier when there is one to reuse.
 // After going back to a version, a pulled image is its digest: its tag may have moved since.
 func runImage(a db.App) (image, built string) {
-	if a.PinnedImage != "" && a.Dockerfile == "" {
+	if a.PinnedImage != "" && a.Dockerfile == "" && a.Github == "" {
 		return a.PinnedImage, ""
 	}
 	return a.Image, a.PinnedImage
@@ -34,6 +34,7 @@ func runImage(a db.App) (image, built string) {
 func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	online := false
 	err := s.store.InTx(ctx, func(q *db.Queries) error {
 		a, err := q.GetApp(ctx, appID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -46,6 +47,7 @@ func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 		if a.NodeID != nodeID || a.StackID != 0 || a.Generation != v.GetGeneration() || v.GetImage() == "" {
 			return nil
 		}
+		online = true
 		last, err := q.LatestAppVersion(ctx, appID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -63,7 +65,7 @@ func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 			}
 		}
 		if err := q.AddAppVersion(ctx, db.AddAppVersionParams{
-			AppID: a.ID, Generation: a.Generation, NodeID: nodeID, Image: a.Image, Dockerfile: a.Dockerfile, ImageDigest: v.GetImage(),
+			AppID: a.ID, Generation: a.Generation, NodeID: nodeID, Image: a.Image, Dockerfile: a.Dockerfile, Github: a.Github, ImageDigest: v.GetImage(),
 			Port: a.Port, EnvSealed: a.EnvSealed, MemoryMb: a.MemoryMb, CpuMillis: a.CpuMillis, Volumes: a.Volumes, Gpu: a.Gpu, RunUser: a.RunUser, DeployedBy: a.DeployedBy, OnlineAt: time.Now().Unix(),
 		}); err != nil {
 			return err
@@ -72,11 +74,13 @@ func (s *Server) recordVersion(nodeID, appID int64, v *agentpb.OnlineVersion) {
 	})
 	if err != nil {
 		s.logger.Error("recording an app version failed", "app_id", appID, "err", err)
+	} else if online {
+		s.setGithubState(appID, v.GetGeneration(), "success")
 	}
 }
 
 func (s *Server) sameVersion(v db.AppVersion, a db.App, digest string) (bool, error) {
-	if v.ImageDigest != digest || v.Image != a.Image || v.Dockerfile != a.Dockerfile || v.Port != a.Port || v.MemoryMb != a.MemoryMb || v.CpuMillis != a.CpuMillis || v.Volumes != a.Volumes || v.Gpu != a.Gpu || v.RunUser != a.RunUser {
+	if v.ImageDigest != digest || v.Image != a.Image || v.Dockerfile != a.Dockerfile || v.Github != a.Github || v.Port != a.Port || v.MemoryMb != a.MemoryMb || v.CpuMillis != a.CpuMillis || v.Volumes != a.Volumes || v.Gpu != a.Gpu || v.RunUser != a.RunUser {
 		return false, nil
 	}
 	was, err := s.openEnv(v.EnvSealed)
@@ -116,7 +120,7 @@ type appVersionResponse struct {
 	OnlineAt    int64       `json:"onlineAt"`
 	By          string      `json:"by,omitempty"`
 	Image       string      `json:"image"`
-	Built       bool        `json:"built"` // from a Dockerfile: going back may build it again
+	Built       bool        `json:"built"` // from a Dockerfile or GitHub: going back may build it again
 	ImageDigest string      `json:"imageDigest"`
 	Port        int64       `json:"port"`
 	MemoryMB    int64       `json:"memoryMb"`
@@ -127,6 +131,8 @@ type appVersionResponse struct {
 	Current     bool        `json:"current"`        // the last one that went online
 	Restorable  bool        `json:"restorable"`     // not what the app is already set to run
 	Env         *envChange  `json:"env,omitempty"`  // for who may change the variables
+
+	GitHub *githubSource `json:"github,omitempty"` // with the env
 }
 
 func (s *Server) handleListAppVersions(w http.ResponseWriter, r *http.Request) {
@@ -154,7 +160,7 @@ func (s *Server) handleListAppVersions(w http.ResponseWriter, r *http.Request) {
 		v := row.AppVersion
 		as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
 		resp := appVersionResponse{
-			ID: v.ID, OnlineAt: v.OnlineAt, By: row.DeployedByName, Image: v.Image, Built: v.Dockerfile != "", ImageDigest: v.ImageDigest,
+			ID: v.ID, OnlineAt: v.OnlineAt, By: row.DeployedByName, Image: v.Image, Built: v.Dockerfile != "" || v.Github != "", ImageDigest: v.ImageDigest,
 			Port: v.Port, MemoryMB: v.MemoryMb, CPU: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as), User: v.RunUser,
 			Current: i == 0, Restorable: i != 0 || v.Generation != a.Generation,
 		}
@@ -164,7 +170,7 @@ func (s *Server) handleListAppVersions(w http.ResponseWriter, r *http.Request) {
 				s.internalError(w, r, err)
 				return
 			}
-			resp.Env = envChanges(env, was)
+			resp.Env, resp.GitHub = envChanges(env, was), githubOf(v.Github)
 		}
 		out = append(out, resp)
 	}
@@ -224,7 +230,7 @@ func (s *Server) handleRestoreAppVersion(w http.ResponseWriter, r *http.Request)
 	}
 	as := db.App{Volumes: v.Volumes, Gpu: v.Gpu}
 	s.deployConfig(w, r, a, appInput{
-		Kind: a.Kind, Image: v.Image, Dockerfile: v.Dockerfile, Port: int(v.Port), Env: env,
+		Kind: a.Kind, Image: v.Image, Dockerfile: v.Dockerfile, GitHub: githubOf(v.Github), Port: int(v.Port), Env: env,
 		MemoryMB: int(v.MemoryMb), CPUReservation: float64(v.CpuMillis) / 1000, Volumes: appVolumes(as), GPU: appGpu(as), User: v.RunUser,
 	}, &v)
 }
@@ -249,8 +255,12 @@ func (s *Server) versionRestored(w http.ResponseWriter, r *http.Request, a db.Ap
 	if built != "" {
 		source = "Dockerfile (" + a.Image + ")"
 	}
+	if src := githubOf(a.Github); src != nil {
+		source = src.at()
+	}
 	s.appEventBy(a.ID, currentUser(r).ID, eventInfo, "Retour à une version précédente par "+currentUser(r).DisplayName+" : "+source)
 	s.logger.Info("app version restored", "app", a.Name, "image", source, "by", currentUser(r).DisplayName)
+	s.githubDeploying(a)
 	s.push(r.Context(), a.NodeID)
 	s.writeApp(w, r, http.StatusOK, a, true)
 }

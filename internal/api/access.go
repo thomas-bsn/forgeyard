@@ -42,6 +42,7 @@ const (
 	actMembers       action = "members"
 	actEnvReveal     action = "env_reveal"
 	actTransferOwner action = "transfer_owner"
+	actGithub        action = "github"     // which GitHub repository an app is built from
 	actGrantHost     action = "grant_host" // what runs on the host itself: GPUs, the user of an app with host folders
 )
 
@@ -64,6 +65,7 @@ var minRole = map[action]role{
 	actMembers:       roleOwner,
 	actEnvReveal:     roleOwner,
 	actTransferOwner: roleOwner,
+	actGithub:        roleOwner,
 	actGrantHost:     roleOwner,
 }
 

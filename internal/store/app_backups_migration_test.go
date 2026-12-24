@@ -65,7 +65,7 @@ func TestAppBackupsMigrationKeepsRestores(t *testing.T) {
 	}
 	a, _ := st.GetApp(ctx, 1)
 	b, _ := st.GetApp(ctx, 2)
-	if len(a.BackupKey) != 32 || a.BackupKey == b.BackupKey || a.VolumeOverrides != "{}" {
+	if len(a.BackupKey) != 32 || a.BackupKey == b.BackupKey || a.VolumeOverrides != "{}" || a.Github != "" {
 		t.Fatalf("existing apps: %+v %+v", a, b)
 	}
 

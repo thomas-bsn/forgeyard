@@ -49,7 +49,7 @@ export default function Versions({ app, canRestore, onChange }: { app: App; canR
               <span className="mono">{v.image}</span> <span className="muted" title={v.imageDigest}>{shortDigest(v)}</span>
               <br />
               <span className="muted">
-                {v.built ? t('Dockerfile') : t('Image Docker')}
+                {v.github ? `${v.github.repo} · ${v.github.branch} · ${v.github.commit?.slice(0, 7)}` : v.built ? t('Dockerfile') : t('Image Docker')}
                 {v.by && ` · ${t('par {name}', { name: v.by })}`}
               </span>
             </span>

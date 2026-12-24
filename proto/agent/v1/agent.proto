@@ -242,6 +242,7 @@ message Hello {
   // self_update: the agent runs in a container it can replace (not one Docker Compose manages).
   bool self_update = 3;
   bool bind_mounts = 4; // agent enforces approved bind mounts and validates host paths
+  bool github = 24;     // agent builds AppSpec.github; an older one would pull the image's name from Docker Hub
   bool app_backups = 22; // agent mounts volume_overrides, and does not back up a missing volume as an empty one
 }
 
@@ -339,6 +340,20 @@ message AppSpec {
   // built_image: the ID of an image already built from dockerfile, run again if it is still on the node
   // (going back to a previous version); otherwise the node builds it again.
   string built_image = 23;
+  // github: when set, the node builds the image, tagged image, from a commit of a GitHub repository.
+  GithubSource github = 24;
+}
+
+// GithubSource is the code an image is built from. Only the image's name, which follows the commit and the
+// paths, counts as the app's version: the token changes without a redeployment.
+message GithubSource {
+  string tarball_url = 1;
+  // token reads the contents of this repository only, for an hour at most. Empty once the version is online,
+  // or when GitHub gave none: error then says why.
+  string token = 2;
+  string error = 3;
+  string context = 4;    // the folder sent to the build, from the root of the repository; empty for the root
+  string dockerfile = 5; // its path from the root of the repository
 }
 
 message GpuRequest {
@@ -431,6 +446,8 @@ message AppStatus {
   // online: the version that went online, once the app's current spec runs and is ready. Not set while a
   // previous version still serves.
   OnlineVersion online = 17;
+  // error_generation: the AppSpec.generation whose deployment gave error, 0 without one.
+  int64 error_generation = 24;
 }
 
 // BindAccess is what an app can do in one of its bind mounts: ok, denied, or unknown when it could not be

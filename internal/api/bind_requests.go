@@ -339,6 +339,9 @@ func (s *Server) handleCreateBindChange(w http.ResponseWriter, r *http.Request, 
 }
 
 func (in *bindRequestInput) validate() string {
+	if in.GitHub != nil {
+		return "une app avec des dossiers de l'hôte se crée d'abord depuis une image : passez-la à GitHub ensuite, dans sa configuration"
+	}
 	if in.Stack != nil {
 		if _, reserved := in.Stack.Env["__FORGEYARD_STACK_REGISTRY"]; reserved {
 			return "nom de variable réservé"

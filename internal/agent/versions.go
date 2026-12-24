@@ -26,7 +26,7 @@ func (r *Reconciler) onlineVersion(ctx context.Context, app *agentpb.AppSpec, ct
 	r.mu.Unlock()
 	if ran.container != ct.ID {
 		image := ct.Image
-		if app.GetDockerfile() == "" {
+		if app.GetDockerfile() == "" && app.GetGithub() == nil {
 			img, err := r.dc.InspectImage(ctx, ct.Image)
 			if err != nil {
 				r.logger.Warn("reading an app's image failed", "app", app.GetName(), "err", err)

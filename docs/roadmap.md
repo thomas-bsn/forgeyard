@@ -37,7 +37,7 @@
 
 ## v0.3 : build et GitHub
 - [x] Build depuis un Dockerfile collé (sans autres fichiers)
-- [ ] GitHub App (manifest flow), déploiement à chaque push
+- [x] GitHub App (manifest flow), déploiement à chaque push ([apps depuis GitHub](apps/github.md))
 - [ ] Railpack ou Nixpacks
 - [x] Déploiement sans coupure (l'ancienne version reste en ligne si la nouvelle ne démarre pas)
 - [x] Rollback vers une version précédente, pour les apps seules ([versions](apps/README.md#versions-et-retour-en-arrière))

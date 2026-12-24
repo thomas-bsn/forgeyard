@@ -40,7 +40,7 @@ func giveRole(t *testing.T, server *Server, kind string, id int64, u db.User, ro
 var (
 	viewerActions      = []action{actView, actLogs}
 	contributorActions = []action{actUpdate, actDeploy, actProbe, actLogo, actBackupConfig, actBackupRun}
-	ownerActions       = []action{actRestore, actPublish, actShell, actDelete, actMove, actRevokeBinds, actMembers, actEnvReveal, actTransferOwner, actGrantHost}
+	ownerActions       = []action{actRestore, actPublish, actShell, actDelete, actMove, actRevokeBinds, actMembers, actEnvReveal, actTransferOwner, actGithub, actGrantHost}
 )
 
 func TestCanRoleMatrix(t *testing.T) {

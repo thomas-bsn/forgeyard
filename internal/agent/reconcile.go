@@ -49,17 +49,19 @@ type Reconciler struct {
 	logger         *slog.Logger
 	protectedPaths []string
 
-	mu         sync.Mutex
-	desired    *agentpb.DesiredState // nil until the control plane sent one: nothing is removed before
-	progress   map[int64]string      // app → "pulling" or "creating" while it happens
-	lastError  map[int64]string      // app → why its last deployment failed
-	cpuSeen    map[int64]cpuSample   // app → previous CPU counters, to compute use between two reports
-	failedOut  map[int64]string      // app → spec hash of a new version that did not start, not retried
-	waiting    map[int64]waitState   // service of a stack → why it has not started yet
-	ranImage   map[int64]ranImage    // app → the exact image of its container
-	bindAccess map[int64]bindAccess  // app → what it can do in its host folders
-	relaysHash string                // the relays last written into Traefik's container
-	trigger    chan struct{}
+	mu          sync.Mutex
+	desired     *agentpb.DesiredState  // nil until the control plane sent one: nothing is removed before
+	progress    map[int64]string       // app → "pulling" or "creating" while it happens
+	lastError   map[int64]string       // app → why its last deployment failed
+	errorGen    map[int64]int64        // app → the generation lastError is about
+	cpuSeen     map[int64]cpuSample    // app → previous CPU counters, to compute use between two reports
+	failedOut   map[int64]string       // app → spec hash of a new version that did not start, not retried
+	failedBuild map[int64]buildFailure // app → its last build from GitHub, when it failed
+	waiting     map[int64]waitState    // service of a stack → why it has not started yet
+	ranImage    map[int64]ranImage     // app → the exact image of its container
+	bindAccess  map[int64]bindAccess   // app → what it can do in its host folders
+	relaysHash  string                 // the relays last written into Traefik's container
+	trigger     chan struct{}
 }
 
 // NewReconciler returns a Reconciler; call Run to start it.
@@ -67,7 +69,7 @@ func NewReconciler(dc *docker.Client, logger *slog.Logger) *Reconciler {
 	return &Reconciler{
 		dc: dc, logger: logger, trigger: make(chan struct{}, 1),
 		progress: map[int64]string{}, lastError: map[int64]string{}, cpuSeen: map[int64]cpuSample{},
-		failedOut: map[int64]string{}, waiting: map[int64]waitState{}, ranImage: map[int64]ranImage{}, bindAccess: map[int64]bindAccess{},
+		failedOut: map[int64]string{}, errorGen: map[int64]int64{}, failedBuild: map[int64]buildFailure{}, waiting: map[int64]waitState{}, ranImage: map[int64]ranImage{}, bindAccess: map[int64]bindAccess{},
 	}
 }
 
@@ -128,13 +130,14 @@ func (r *Reconciler) setProgress(appID int64, step string) {
 	}
 }
 
-func (r *Reconciler) setError(appID int64, err error) {
+func (r *Reconciler) setError(app *agentpb.AppSpec, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err == nil {
-		delete(r.lastError, appID)
+		delete(r.lastError, app.GetId())
+		delete(r.errorGen, app.GetId())
 	} else {
-		r.lastError[appID] = err.Error()
+		r.lastError[app.GetId()], r.errorGen[app.GetId()] = err.Error(), app.GetGeneration()
 	}
 }
 
@@ -163,7 +166,7 @@ func (r *Reconciler) reconcile(ctx context.Context) {
 	for _, app := range orderApps(d.GetApps()) {
 		wanted[containerName(app.GetId())] = true
 		err := r.ensureApp(ctx, app, d.GetIngress().GetMode())
-		r.setError(app.GetId(), err)
+		r.setError(app, err)
 		if err != nil {
 			r.logger.Error("deploying app failed", "app", app.GetName(), "err", err)
 		}
@@ -289,12 +292,21 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 	} else {
 		r.setWaiting(app.GetId(), waitState{})
 	}
+	fetched := false
 	if exists && ct.Config.Labels[labelSpec] != hash {
 		// Without data of its own, the next version starts next to the running one. With volumes, two
 		// versions must not write the same files: the running one stops first. A job runs anew.
 		if app.GetRunning() && ct.State.Running && len(app.GetVolumes()) == 0 && len(app.GetBindMounts()) == 0 && len(app.GetStack().GetVolumes()) == 0 &&
 			!app.GetSandbox() && !app.GetStack().GetJob() {
 			return r.rollOut(ctx, app, hash, ingressMode)
+		}
+		// Building from GitHub takes long and may fail: the running version goes once the image is there.
+		if app.GetRunning() && app.GetGithub() != nil {
+			defer r.setProgress(app.GetId(), "")
+			if err := r.fetchImage(ctx, app); err != nil {
+				return err
+			}
+			fetched = true
 		}
 		r.logger.Info("app changed, recreating its container", "app", app.GetName())
 		if err := r.dc.Remove(ctx, name); err != nil {
@@ -311,8 +323,10 @@ func (r *Reconciler) ensureApp(ctx context.Context, app *agentpb.AppSpec, ingres
 			return nil // a stopped app needs no container
 		}
 		defer r.setProgress(app.GetId(), "")
-		if err := r.fetchImage(ctx, app); err != nil {
-			return err
+		if !fetched {
+			if err := r.fetchImage(ctx, app); err != nil {
+				return err
+			}
 		}
 		r.setProgress(app.GetId(), "creating")
 		if err := r.createContainer(ctx, name, app, hash, ingressMode); err != nil {
@@ -351,8 +365,14 @@ func (r *Reconciler) dropBuiltImage(ctx context.Context, image string) {
 	}
 }
 
-// fetchImage gets an app's image on the node: built from its Dockerfile, or pulled.
+// fetchImage gets an app's image on the node: built from its Dockerfile or its GitHub repository, or pulled.
 func (r *Reconciler) fetchImage(ctx context.Context, app *agentpb.AppSpec) error {
+	if app.GetGithub() != nil {
+		if r.reuseBuiltImage(ctx, app) {
+			return nil
+		}
+		return r.buildGithub(ctx, app)
+	}
 	if app.GetDockerfile() != "" {
 		if r.reuseBuiltImage(ctx, app) {
 			return nil
@@ -680,6 +700,7 @@ func (r *Reconciler) Statuses(ctx context.Context) []*agentpb.AppStatus {
 		}
 		st := &agentpb.AppStatus{AppId: app.GetId()}
 		r.mu.Lock()
+		st.ErrorGeneration = r.errorGen[app.GetId()]
 		progress, lastErr := r.progress[app.GetId()], r.lastError[app.GetId()]
 		wait, waiting := r.waiting[app.GetId()]
 		r.mu.Unlock()

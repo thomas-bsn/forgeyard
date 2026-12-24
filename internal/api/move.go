@@ -70,6 +70,10 @@ func (s *Server) handleMoveApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errAgentUser)
 		return
 	}
+	if s.agentIgnoresGithub(target.ID, a.Github) {
+		writeError(w, http.StatusConflict, errAgentGithub)
+		return
+	}
 	from, err := s.store.GetNode(ctx, a.NodeID)
 	if err != nil {
 		s.internalError(w, r, err)
