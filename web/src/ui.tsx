@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { api } from './api'
+import { api, type Capacity } from './api'
 import { formatBytes, formatDate, t } from './i18n'
 
 /** The instance's icon when it has one, else Forgeyard's: a flame in a hexagon. */
@@ -625,6 +625,19 @@ export function useRoute(): [string[], (path: string) => void] {
 
 // Defined with the other locale-aware formats; kept exported from here for its callers.
 export { formatBytes }
+
+/** Whether a node can take these reservations: the server checks again, and decides. */
+export function hasRoom(c: Capacity, memoryMb: number, cpu: number): boolean {
+  return (
+    (!c.memoryAllocatableBytes || c.memoryReservedBytes + memoryMb * 1024 * 1024 <= c.memoryAllocatableBytes) &&
+    (!cpu || !c.cpuAllocatable || c.cpuReserved + cpu <= c.cpuAllocatable + 1e-9)
+  )
+}
+
+/** What is left to reserve on a node, after its name in a list: nothing when unknown. */
+export function roomLeft(c: Capacity): string {
+  return c.memoryAllocatableBytes ? ` · ${t('{size} à réserver', { size: formatBytes(Math.max(0, c.memoryAllocatableBytes - c.memoryReservedBytes)) })}` : ''
+}
 
 export function since(unix?: number): string {
   if (!unix) return t('jamais')

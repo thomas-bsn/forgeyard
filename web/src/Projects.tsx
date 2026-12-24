@@ -16,10 +16,10 @@ import {
   type StackVolume,
 } from './api'
 import { appTone, Dot, LogoChooser, Logs, SourcePick, stateText, type Source } from './Apps'
-import { AppLogo, formatBytes, Modal, OwnerChip, since, Switch, useRedeploy } from './ui'
+import { AppLogo, formatBytes, Modal, OwnerChip, roomLeft, since, Switch, useRedeploy } from './ui'
 import Access, { RoleBadge } from './Access'
 import { addBindToCompose, changeComposeBind, composeBinds, composeServices } from './composeBind'
-import { formatDateTime, t } from './i18n'
+import { formatDateTime, formatNumber, t } from './i18n'
 
 export const projectStates: Record<StackState, { label: string; tone: 'up' | 'warn' | 'down' | '' }> = {
   // Getters: read in the current language at each use, not frozen at module load.
@@ -495,7 +495,6 @@ export function ProjectFormModal({
     if (stack || !admin) return
     api.nodeChoices().then((c) => {
       setChoices(c)
-      setNodeId(c.find((x) => x.recommended)?.id ?? 0)
     }, () => {})
   }, [admin, stack])
 
@@ -652,7 +651,7 @@ export function ProjectFormModal({
               {m.readOnly ? ` · ${t('lecture seule')}` : ''}
             </span>
           ))}
-          <span className="muted">{t('Mémoire : {n} Mo', { n: s.memoryMb ?? 512 })}</span>
+          <span className="muted">{t('Mémoire : {n} Mo', { n: s.memoryMb ?? 512 })}{s.cpuReservation ? ` · ${t('{n} cœurs réservés', { n: formatNumber(s.cpuReservation) })}` : ''}</span>
           {s.kind === 'web' && domain && <span className="muted">→ {shownName}.{domain}</span>}
           {s.dependsOn.length > 0 && <span className="muted">{t('après {services}', { services: s.dependsOn.map((d) => d.service).join(', ') })}</span>}
         </li>
@@ -760,7 +759,7 @@ export function ProjectFormModal({
         <div className="compose-step-heading"><span className="aside-label">{adaptationNeeded ? t('Étape {step} sur {total}', { step: 3, total: 4 }) : t('Étape {step} sur {total}', { step: 2, total: 3 })}</span><h3>{t('Configurer le projet')}</h3><p>{t('Les services et volumes apparaissent une seule fois dans le récapitulatif à droite.')}</p></div>
         <label className="field"><span className="label">{t('Nom du projet')}</span><input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} required pattern="[a-z0-9]([a-z0-9\-]{0,30}[a-z0-9])?" /></label>
         <div className="field"><span className="label">{t('Variables chiffrées')}</span><EnvEditor env={env} setEnv={setEnv} missing={missing} requiredNames={requiredNames} /></div>
-        {!useBindMounts && <div className="field"><span className="label">Node</span><select value={nodeId} onChange={(e) => setNodeId(Number(e.target.value))}><option value={0}>{t('Choix recommandé automatiquement')}</option>{choices.map((c) => <option key={c.id} value={c.id}>{c.name}{c.recommended ? ` ${t('(recommandé)')}` : ''}</option>)}</select></div>}
+        {!useBindMounts && <div className="field"><span className="label">Node</span><select value={nodeId} onChange={(e) => setNodeId(Number(e.target.value))}><option value={0}>{t('Choix recommandé automatiquement')}</option>{choices.map((c) => <option key={c.id} value={c.id}>{c.name}{roomLeft(c)}{c.recommended ? ` ${t('(recommandé)')}` : ''}</option>)}</select></div>}
         {useBindMounts && <section className="bind-card" aria-label={t('Dossiers du node')}>
           <div className="bind-card-head"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /></svg><div><strong>{t('Dossiers du node')}</strong><span>{binds.length === 1 ? t('1 dossier trouvé dans le Compose') : t('{n} dossiers trouvés dans le Compose', { n: binds.length })}</span></div></div>
           {binds.map((b, i) => <div className="bind-row" key={i}><span><code>{b.source}</code><small>{t('service {name}', { name: b.service })}</small></span><code>{b.target}</code><span className="bind-mode">{b.readOnly ? t('Lecture seule') : t('Lecture et écriture')}</span></div>)}

@@ -222,6 +222,9 @@ func appHash(app *agentpb.AppSpec, ingressMode string) string {
 	if g := gpuHash(app.GetGpu()); g != "" {
 		parts = append(parts, g)
 	}
+	if c := app.GetCpuMillis(); c > 0 {
+		parts = append(parts, "cpu:"+strconv.FormatInt(c, 10))
+	}
 	if len(app.GetBindMounts()) > 0 {
 		raw, _ := proto.MarshalOptions{Deterministic: true}.Marshal(&agentpb.ValidateBindMounts{Mounts: app.GetBindMounts()})
 		parts = append(parts, string(raw), strconv.FormatBool(app.GetBindAuthorized()))
@@ -376,6 +379,11 @@ func appContainerConfig(app *agentpb.AppSpec, hash, ingressMode string) map[stri
 	// Without a GPU request, the container is created exactly as before: no DeviceRequests.
 	if g := app.GetGpu(); g != nil {
 		config["HostConfig"].(map[string]any)["DeviceRequests"] = gpuDeviceRequests(g)
+	}
+	// On top of Docker's default weight (1024), which the apps without a reservation have: reserving half a
+	// core must not give an app less than reserving nothing. 262144 is the most the kernel takes.
+	if c := app.GetCpuMillis(); c > 0 {
+		config["HostConfig"].(map[string]any)["CpuShares"] = min(1024+c*1024/1000, 262144)
 	}
 	return config
 }

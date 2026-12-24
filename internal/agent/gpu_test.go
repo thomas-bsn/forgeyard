@@ -53,6 +53,21 @@ func TestGpuRequests(t *testing.T) {
 	}
 }
 
+func TestCPUReservation(t *testing.T) {
+	app := &agentpb.AppSpec{Id: 3, Name: "web", Image: "nginx", Port: 80, Running: true}
+	none := appHash(app, "proxy")
+	if _, set := appContainerConfig(app, "h", "proxy")["HostConfig"].(map[string]any)["CpuShares"]; set {
+		t.Fatal("an app without a CPU reservation got CPU shares")
+	}
+	app.CpuMillis = 1500
+	if got := appContainerConfig(app, "h", "proxy")["HostConfig"].(map[string]any)["CpuShares"]; got != int64(2560) {
+		t.Fatalf("CPU shares of 1.5 cores: %v", got)
+	}
+	if appHash(app, "proxy") == none {
+		t.Fatal("a CPU reservation did not make a new container")
+	}
+}
+
 func TestParseNvidiaSmi(t *testing.T) {
 	out := "0, GPU-5f3c1a2b-0000-1111-2222-333344445555, NVIDIA GeForce RTX 4070 SUPER, 12282\n1, GPU-aaaa, NVIDIA RTX A2000, 6138\nbroken line\n"
 	gpus := parseNvidiaSmi(out)

@@ -132,3 +132,28 @@ func TestSetServiceMemory(t *testing.T) {
 		t.Fatal("32 Mo accepted")
 	}
 }
+
+func TestDeployCPUReservation(t *testing.T) {
+	file := func(resources string) []byte {
+		return []byte("services:\n  web:\n    image: nginx\n    deploy:\n      resources: " + resources + "\n")
+	}
+	st, errs := Parse(file("{ limits: { memory: 1g }, reservations: { cpus: '0.5' } }"), nil)
+	if errs != nil || st.Services[0].CPUMillis != 500 || st.Services[0].MemoryMB != 1024 {
+		t.Fatalf("CPU reservation: %+v %v", st, errs)
+	}
+	for _, bad := range []string{"{ reservations: { cpus: many } }", "{ reservations: { cpus: '0' } }", "{ reservations: { cpus: '-1' } }",
+		"{ reservations: { cpus: nan } }", "{ reservations: { cpus: '1000' } }", "{ limits: { cpus: '1' } }", "{ reservations: { memory: 1g } }"} {
+		if _, errs := Parse(file(bad), nil); errs == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+	// The memory can still be set on a service whose deploy only reserves CPU, even from a variable.
+	out, err := SetServiceMemory(file("{ reservations: { cpus: \"${CPUS}\" } }"), "web", 768)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, errs = Parse(out, map[string]string{"CPUS": "2"})
+	if errs != nil || st.Services[0].CPUMillis != 2000 || st.Services[0].MemoryMB != 768 {
+		t.Fatalf("after setting the memory: %+v %v\n%s", st, errs, out)
+	}
+}

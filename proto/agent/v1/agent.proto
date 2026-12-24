@@ -328,6 +328,8 @@ message AppSpec {
   repeated BindMount bind_mounts = 17;
   bool bind_authorized = 18;
   repeated string protected_host_paths = 19;
+  // cpu_millis: the CPU it reserves, in thousandths of a core, its weight when the CPU is short; 0 for none.
+  int64 cpu_millis = 21;
 }
 
 message GpuRequest {

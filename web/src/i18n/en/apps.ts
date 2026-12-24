@@ -577,4 +577,11 @@ export default {
   "Corrigez la syntaxe du Compose avant de modifier les montages.": "Fix the Compose syntax before changing the mounts.",
   "Montage introuvable.": "Mount not found.",
   "Ce montage doit être modifié dans le Compose.": "This mount must be changed in the Compose file.",
+  "{size} à réserver": "{size} left to reserve",
+  "RAM réservée": "Reserved RAM",
+  "CPU réservé": "Reserved CPU",
+  "CPU réservé (cœurs)": "Reserved CPU (cores)",
+  "{n} cœurs réservés": "{n} cores reserved",
+  "Ce node n’a plus assez de place à réserver pour cette app : baissez sa mémoire ou son CPU, choisissez un autre node, ou augmentez le sur-engagement dans Réglages › Capacité.": "This node does not have enough room left to reserve for this app: lower its memory or CPU, choose another node, or raise the overcommit in Settings › Capacity.",
+  "Gardé pour l’app sur son node, facultatif : elle passe avant les autres quand le CPU manque, sans être limitée.": "Kept for the app on its node, optional: it goes before the others when CPU is short, without being limited.",
 } satisfies Record<string, string>

@@ -4990,7 +4990,8 @@ a.link-btn {
   grid-template-columns: 2fr 1fr 1fr;
 }
 
-.form-row-app:has(> :nth-child(2):last-child) {
+.form-row-app:has(> :nth-child(2):last-child),
+.form-row-app:has(> :nth-child(4)) {
   grid-template-columns: 1fr 1fr;
 }
 
