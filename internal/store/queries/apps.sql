@@ -1,6 +1,6 @@
 -- name: CreateApp :one
-INSERT INTO apps (name, owner_id, node_id, kind, image, dockerfile, github, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, run_user, deployed_by, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO apps (id, name, owner_id, node_id, kind, image, dockerfile, github, port, env_sealed, memory_mb, cpu_millis, volumes, gpu, run_user, deployed_by, created_at, updated_at)
+VALUES ((SELECT last + 1 FROM app_ids), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetApp :one

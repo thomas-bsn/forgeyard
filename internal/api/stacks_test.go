@@ -502,6 +502,17 @@ func TestStackIDsAreNotReused(t *testing.T) {
 	if second.ID == first.ID || second.Volumes[0].Docker == first.Volumes[0].Docker {
 		t.Fatalf("the new stack would get the old one's volume: %s", second.Volumes[0].Docker)
 	}
+	// Nor are the ids of its services, by a standalone app or by another project.
+	if second.Services[0].ID == first.Services[0].ID {
+		t.Fatalf("the new service has the id of the deleted one: %d", first.Services[0].ID)
+	}
+	if code := del(t, admin, url+"/api/stacks/"+itoa(second.ID)); code != http.StatusNoContent {
+		t.Fatalf("delete: %d", code)
+	}
+	var app appResponse
+	if code := postJSON(t, admin, url+"/api/apps", appInput{Name: "alone", Image: "nginx", Port: 80}, &app); code != http.StatusCreated || app.ID <= second.Services[0].ID {
+		t.Fatalf("app after a deleted project: %d, id %d", code, app.ID)
+	}
 }
 
 func TestStackRegistryLogin(t *testing.T) {
@@ -604,9 +615,11 @@ func TestStackHidesHostFoldersFromOtherMembers(t *testing.T) {
 	base, server, _, owner, node, st, _ := setupBindStack(t)
 	other := bindTestUser(t, server, base, "marc", "user")
 	url := base + "/api/stacks/" + itoa(st.ID)
-	if err := node.stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_AppStatuses{AppStatuses: &agentpb.AppStatuses{Apps: []*agentpb.AppStatus{
-		{AppId: st.Services[0].ID, State: "error", Error: "source inaccessible /srv/secret"}}}}}); err != nil {
-		t.Fatal(err)
+	for _, status := range []*agentpb.AppStatus{{State: "pulling"}, {State: "error", Error: "source inaccessible /srv/secret"}} {
+		status.AppId = st.Services[0].ID
+		if err := node.stream.Send(&agentpb.AgentMessage{Msg: &agentpb.AgentMessage_AppStatuses{AppStatuses: &agentpb.AppStatuses{Apps: []*agentpb.AppStatus{status}}}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for st.Services[0].Error == "" {

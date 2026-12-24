@@ -291,8 +291,8 @@ func TestNewAppDoesNotGetADeletedAppsBackups(t *testing.T) {
 		t.Fatalf("delete: %d", code)
 	}
 	second, secondTag := tagOf("two")
-	if first != second {
-		t.Skip("ids are no longer reused")
+	if first == second {
+		t.Fatalf("the new app has the id of the deleted one: %d", first)
 	}
 	if firstTag == secondTag {
 		t.Fatalf("the new app shares the tag %s", firstTag)

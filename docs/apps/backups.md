@@ -30,7 +30,7 @@ L'agent du node du projet ou de l'app lance restic (`restic/restic:0.17.3`) dans
 - **Base postgres** : un volume utilisé par un service marqué `x-forgeyard: { backup: { type: postgres } }`, ou le volume des données d'une app qui tourne sur l'image officielle `postgres` (`/var/lib/postgresql`, `/var/lib/postgresql/data` ou celui qui contient `PGDATA`), est sauvegardé avec `pg_dump -Fc`, lancé par `docker exec` dans le conteneur du service, sa sortie envoyée directement à restic (`--stdin`) : une copie cohérente de la base, là où les fichiers d'une base qui tourne peuvent ne pas l'être. Utilisateur et base : `POSTGRES_USER` (`postgres` sinon) et `POSTGRES_DB` (l'utilisateur sinon) du service. Le service doit être en ligne. Un `pg_dump` qui échoue en route ne laisse pas de sauvegarde.
 - Puis `restic forget --keep-last N --prune` ne garde que les N dernières de ce volume.
 
-Les sauvegardes d'un volume portent l'étiquette `stack-<id>-<volume>` : elles restent les siennes si son planning est supprimé puis recréé. Pour une app, c'est `app-<clé>-<chemin>-<empreinte>` : la clé est tirée au hasard à la création de l'app, car SQLite redonne l'id d'une app supprimée à une nouvelle, qui ne doit pas voir les sauvegardes de l'ancienne.
+Les sauvegardes d'un volume portent l'étiquette `stack-<id>-<volume>` : elles restent les siennes si son planning est supprimé puis recréé. Pour une app, c'est `app-<clé>-<chemin>-<empreinte>` : la clé est tirée au hasard à la création de l'app. L'id d'une app supprimée n'est jamais redonné (table `app_ids`) : une nouvelle app ne peut ni voir les sauvegardes de l'ancienne, ni monter un volume resté sur un node hors ligne au moment de la suppression.
 
 ## Échecs
 
